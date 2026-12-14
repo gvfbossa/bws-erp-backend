@@ -1,5 +1,29 @@
 # BWS ERP — backend
 
+## Fase 04 / Bloco 05A — checkpoint de dependências
+
+Análise da coleta externa concluída na seção22.3 do relatório05A: o patch
+CLI/build21.2.33 mantém as cadeias vulneráveis e não foi selecionado como
+correção. Não há lote corretivo compatível com Angular21 demonstrado nas
+evidências; nenhuma versão foi alterada. Backend sem correspondências nas
+coordenadas consultadas, com cobertura interna de build ainda pendente.
+Bloco não homologado; aguardando decisão do responsável.
+
+Retomada por coleta manual: as auditorias fornecidas pelo responsável foram
+validadas (18 registros dev, 1 alto / 17 moderados; runtime zero), com conteúdo
+semântico idêntico ao histórico. O POM efetivo também foi validado. A seção22.2
+do relatório registra os29advisories e a coleta complementar. O roteiro local
+`CONSULTAS_EXTERNAS_FASE_04_BLOCO_05A.py` prepara uma execução manual de consultas
+públicas, sem instalações. Ainda não há atualização ou homologação do bloco.
+
+Em 14/12/2026, a auditoria atualizada foi interrompida por bloqueio de resolução
+do registry npm (`ENOTFOUND registry.npmjs.org`). Nenhuma versão, código da
+aplicação, contrato ou migration foi alterado. O inventário Maven offline foi
+gerado; auditoria de segurança atual e atualizações continuam pendentes.
+Os 437 testes backend abaixo são históricos, não reexecutados neste bloco.
+Estado, evidências e retomada em
+[RELATORIO_FASE_04_BLOCO_05A.md](RELATORIO_FASE_04_BLOCO_05A.md).
+
 Monólito modular Java 21 / Spring Boot 4.2.0. Produto genérico da Bossa Web
 Solutions, inicialmente monoempresa. Nenhuma regra específica da empresa de
 validação foi incorporada. O Bloco 2.2 configura PostgreSQL local, migração e

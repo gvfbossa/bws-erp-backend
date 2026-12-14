@@ -1,5 +1,60 @@
 # BWS ERP — relatório incremental da Fase 1
 
+## Fase 04 — Bloco 05A — checkpoint bloqueado em 14/12/2026
+
+Análise da coleta consultas-20261214T200609.363777Z concluída localmente:
+115 respostas200 e uma406 pontual; cinco hashes de inputs correspondentes.
+OSV177 sem correspondências;12 consultas GitHub Maven vazias. Zero achados
+nessas coordenadas não certifica as bibliotecas internas dos plugins ou JDK.
+POMs e descritores locais identificaram86 coordenadas adicionais de build
+conhecidas ainda não consultadas. Não foram declaradas vulneráveis por isso.
+
+CLI/build21.2.33 publicados mantêm pacote21.5.1 e beasties0.4.1, portanto não
+foram selecionados como correção. As correções publicadas tar8.0.2,
+minimatch11.0.8,glob14.0.6 e css-what8.1.0 não cabem nos ranges atuais dos
+pais Angular21. Proposta: lote corretivo compatível vazio; manter baseline e
+decidir upstream, estudo major ou exceção formal, sem homologar o alto pendente.
+HTTP406 não bloqueou a análise; nenhuma data OSS Boot foi inventada.
+Tabela completa/pendências na seção22.3 do relatório05A. Sem instalação,
+manifests/lock alterados, testes funcionais, rede do agente ou início de04.1A.
+
+Retomada com coleta externa manual: npm audit completo/runtime recebidos e
+validados,18dev(1alto/17moderados)/0runtime; comparação integral idêntica aos
+JSONs03.06B,29GHSA distintos(21altos/8moderados). POM efetivo manual consistente
+com o modelo atual,14dependências diretas,9plugins/32gerenciados. JUnit4 apenas
+gerenciado não foi confundido com JUnit6.1.3 da árvore instalada.
+Sem rede do agente, versões alteradas ou suítes funcionais nesta retomada.
+Criado CONSULTAS_EXTERNAS_FASE_04_BLOCO_05A.py, somente metadados, com execução
+externa por ação explícita do responsável; sintaxe/plano local verificados.
+Detalhes, faixas, estratégia e comando consolidado na seção22.2 do relatório05A.
+Estado vigente: aguardando os resultados manuais complementares, não homologado.
+
+Baseline confirmado: master/8f983ab, tag histórica v0.1.0 em6e860e5;
+frontend master/6c1f79f, ambos inicialmente limpos. OpenAPI eV1 preservados.
+Maven offline dependency:tree e dependency:list concluíram;163 dependências,
+106 compile/11runtime/46test. effective-pom não foi gerado: plugin Help3.5.2
+ausente do cache. Não foi feito download para contornar o bloqueio de rede.
+
+Auditoria npm real falhou com ENOTFOUND registry.npmjs.org, sem relatório válido.
+Conforme instrução explícita, etapas dependentes de rede foram interrompidas.
+Nenhuma dependência foi alterada. Coletor frontend preparado para novo diretório
+por execução em artifacts/bloco-04-05a, sem sobrescrever03.06B; sintaxe e quatro
+probes isolados aprovados, sem nova consulta de rede nesses probes.
+
+Backend de aplicação, pom/Wrapper, contratos e migrations inalterados; sem build
+limpo, testes funcionais ou containers nesta tentativa.437/534/971 continuam
+históricos. Bloco não homologado: auditorias antes/depois, correções justificadas
+e gates aplicáveis pendentes. Relatório consolidado:
+[RELATORIO_FASE_04_BLOCO_05A.md](RELATORIO_FASE_04_BLOCO_05A.md).
+Não iniciar04.1A. Sem commit/push/deploy ou outra pendência implementada.
+
+Retomada em 14/12/2026, 19:41:42 UTC: a sonda inicial no ambiente de execução
+falhou ao resolver registry.npmjs.org, gaierror -2 / Name or service not known.
+Etapas dependentes de rede interrompidas conforme pedido. Checkpoint e evidências
+preservados, sem repetir inventários ou executar auditorias, downloads e gates.
+Registro completo na seção 22.1 do relatório05A. Bloco continua não homologado;
+nenhuma versão alterada, sem início de04.1A, commit, push ou deploy.
+
 ## Refatoração de packages aprovada — concluída
 
 Autorizada a reorganização plana por responsabilidade, sem subpackages por
@@ -756,3 +811,80 @@ foi identificado apenas por metadados e preservado. Nenhum dump sintético
 restante; desenvolvimento exited e volume intacto. Manifesto final comprova
 14 modificados (somente documentos e testes), 2 criados, 0 removidos e produção
 byte a byte igual. 63 métodos IT anteriores mantidos; 437 testes aprovados.
+
+## Fase 04 / Bloco05A — estudo Angular22, 14/12/2026
+
+Estudo autorizado, implementação não autorizada. Criado
+RELATORIO_VIABILIDADE_ANGULAR_22.md e acrescentado checkpoint22.4 ao relatório05A,
+preservando os anteriores. Matriz candidata22.3.3 core/Material/CDK,
+22.3.1 CLI/build,22.8.0 angular-eslint,TS6.0.3 exige patch Node22>=22.22.3;
+sem motivo demonstrado para alterar as outras16 diretas. Mudanças de API/migrações,
+cinco publicações Angular e segurança complementar ainda requerem evidências.
+Parecer: INCONCLUSIVA POR FALTA DE EVIDÊNCIAS para liberar implementação.
+
+Criado CONSULTAS_COMPLEMENTARES_FASE_04_BLOCO_05A.py para execução manual pública,
+sem instalação e com retomada somente de falhas. Não executado com rede no sandbox.
+As86 coordenadas adicionais e cinco CVEs Spring foram delimitados, não declarados
+seguros; ferramentas/binários e fechamento de realm seguem pendentes.29GHSA
+conhecidos permanecem; potencial da cadeia22 não equivale a nova auditoria aprovada.
+Sem mudanças funcionais/manifests/lock/pom/migrations/contratos, frontend intocado
+nesta retomada; checkpoints recebidos preservados. Apenas verificação estática,
+hashes e probes locais do coletor;437/534/971 históricos. Bloco05A não homologado;
+aguardar resultados/análise e aprovação, sem commit/push/deploy ou04.1A.
+
+## Fase04 / Bloco05A — redirecionamento estratégico, 14/12/2026
+
+Decisão humana: manter Angular21/arquitetura, adiar22 para backlog e não ampliar
+seu estudo. Checkpoint22.5 do relatório05A substitui o encaminhamento vigente,
+preservando todos os relatórios anteriores. Coletor complementar remove consultas
+exclusivas22/TS6 e piso Node da migração; mantém somente triagem pública de segurança
+pendente, com reaproveitamento por hash. Versão anterior preservada em checkpoint
+manual específico. Nenhuma nova evidência externa foi recebida ou consultada aqui.
+
+Exposição estática confirma parser CSS no build, distingue metadados CLI de extração
+tar/instalador npm e separa tooling de dados comerciais em runtime. Alto continua;
+exceção E05A-DEV-01 proposta com prazo/escopo/isolamento, **não aprovada**, sem
+autorizar lançamento ou aceitar riscos desconhecidos. Cinco CVEs Spring,86novas
+coordenadas e patch/toolchain dependem da coleta manual. Classificadas operações
+impedidas, requisitos comerciais e backlog; sem paralisação global inferida para
+análise/edição estática.05A ainda não homologado; aguardar resultados e aprovação.
+Sem mudanças de dependências/código/contratos/migrations/frontend, sem suites
+funcionais, rede, instalação, commit/push/deploy ou início de outro bloco.
+
+## Fase04 / Bloco05A — conclusão da coleta complementar
+
+Checkpoint22.6 do relatório05A:242requisições,5falhas analisadas (3POMs válidos
+sem namespace rejeitados pelo coletor;2lacunas Ubuntu não impedem desenvolvimento).
+Cinco CVEs Spring fora das faixas de7.2.0 e sem recursos afetados no ERP.
+Quatro GHSA de plugins e58 do npm separados do runtime; crítico tar do npm
+aplicável à extração maliciosa Linux, crítico cross-spawn específico Windows.
+E05A-DEV-01 revista proposta, não aprovada. Parecer favorável a encerramento
+com ressalvas após aceite explícito/controles; correção imediata da aplicação não
+demonstrada, contenção de aquisições/extração necessária e gates comerciais mantidos.
+Angular21 preservado. Sem alterações funcionais/dependências/coletores, sem rede,
+testes funcionais, commit/push/deploy ou04.1A. Aguardar decisão humana.
+
+## Fase04 / Bloco04.5A/05A — encerramento técnico aprovado com ressalvas
+
+Em14/12/2026, o responsável aprovou expressamente o encerramento técnico e a
+E05A-DEV-01 revista na22.6, incluindo riscos do frontend, plugins Maven e npm,
+somente para desenvolvimento controlado. Registro vigente: relatório05A,22.7.
+Prazo30dias do aceite (revisão-limite13/01/2027), ou primeiro build de lançamento
+ou mudança relevante do risco, o que ocorrer primeiro; sem renovação automática.
+Não há aprovação comercial, aceite de novos riscos ou autorização para04.1A.
+
+Confirmados nesta etapa: somente edição dos dois documentos backend; sem instalação,
+extração, execução funcional ou acesso a dados/segredos; Angular21/arquitetura/
+dependências/código/frontend preservados. Loopback é configuração anteriormente
+documentada, sem verificação de bind agora. Isolamento completo, quotas e ausência
+de privilégios/segredos para futuros processos **não estão comprovados**. Permanecem
+restringidas aquisição/resolução/extração externa e processamento de novas entradas
+sem suas contenções; build/teste rotineiro exige contexto revisado e confirmado,
+sem instalações implícitas. Nenhum controle foi implementado ou presumido.
+
+Backlog obrigatório pré-lançamento SEC-PRE-01–05: patch Java21/fornecedor, segurança
+Node/npm, plugins conforme uso real, integridade/empacotamento/auditoria da entrega
+e suporte/decisão comercial dos riscos residuais. Angular22 fica no backlog futuro;
+manter21 e arquitetura, sem novos estudos ou upgrades por novidade. Histórico e
+evidências preservados. Sem novas auditorias/rede/testes funcionais, commit/push/
+deploy ou outro bloco. Aguardar autorização específica para trabalho posterior.
