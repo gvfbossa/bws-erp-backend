@@ -1,0 +1,59 @@
+spring:
+  application:
+    name: BWS ERP
+  datasource:
+    url: ${BWSERP_DB_URL}
+    username: ${BWSERP_DB_USERNAME}
+    password: ${BWSERP_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 30000
+      validation-timeout: 5000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+      hibernate.jdbc.log.errors: false
+      hibernate.jdbc.log.warnings: false
+  flyway:
+    enabled: true
+    clean-disabled: true
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+      accept-float-as-int: false
+      # Mantém a validação Bean Validation dos inteiros nulos/omissos.
+      fail-on-null-for-primitives: false
+  web:
+    error:
+      include-message: never
+      include-stacktrace: never
+logging:
+  level:
+    # Falhas ao limpar warnings também podem carregar SQLException/Throwable.
+    org.hibernate.orm.jdbc.warn: "OFF"
+    # O driver pode registrar URL/propriedades e mensagens brutas fora do ORM.
+    org.postgresql: "OFF"
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: false
+bwserp:
+  jwt-secret: ${BWSERP_JWT_SECRET}
+  cors-origins: ${BWSERP_CORS_ORIGINS:}
+  estoque-baixo: ${BWSERP_ESTOQUE_BAIXO:10}
+  bootstrap:
+    nome: ${BWSERP_ADMIN_NOME:}
+    email: ${BWSERP_ADMIN_EMAIL:}
+    senha: ${BWSERP_ADMIN_SENHA:}

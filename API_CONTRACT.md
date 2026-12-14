@@ -1,0 +1,124 @@
+# API REST v1
+Base /api/v1. JSON camelCase, UUID, datas ISO-8601, dinheiro decimal com duas casas. Paginação page=0&size=20 (máximo 100), resposta content,totalElements,totalPages,number,size. ProblemDetail com status,title,detail,code,fieldErrors quando aplicável. 400 validação, 401 autenticação, 403 autorização, 404 ausente, 409 conflito. Documentar DTOs e exemplos no OpenAPI.
+
+| Método e rota | Contrato |
+|---|---|
+| POST /auth/login | email,senha -> accessToken,expiresIn,usuario |
+| GET /auth/me | perfil atual |
+| GET/POST /usuarios | admin; criar com nome,email,senha,perfil |
+| PATCH /usuarios/{id} | admin; nome,perfil,ativo; impedir desativar último admin |
+| GET/POST /produtos | listar/criar; sku,nome,descricao,pesoGramas,precoVenda,perecivel |
+| GET/PATCH /produtos/{id} | consultar/editar/inativar |
+| GET/POST /clientes | listar/criar; nome,documento,telefone,tipo |
+| GET/PATCH /clientes/{id} | consultar/editar/inativar |
+| GET /estoque/lotes | filtro produto, validade, saldo |
+| POST /estoque/entradas | produtoId,codigoLote,fabricacao,validade,custoUnitario,quantidade |
+| POST /estoque/ajustes | loteId,deltaQuantidade,motivo,tipo AJUSTE/PERDA |
+| GET /estoque/movimentacoes | filtros lote e período |
+| GET /estoque/saldos | saldo físico e vendável por produto |
+| POST /vendas | Idempotency-Key obrigatório; clienteId,canal,itens[{produtoId,quantidade,valorUnitario}],pagamentoInicial opcional {forma,valor} |
+| GET /vendas | filtros período,canal,status,cliente |
+| GET /vendas/{id} | itens por lote, totais, pagamentos e status financeiro |
+| POST /vendas/{id}/cancelamento | motivo; admin |
+| POST /vendas/{id}/pagamentos | Idempotency-Key obrigatório; forma,valor |
+| POST /vendas/{id}/pagamentos/{pagamentoId}/estorno | motivo; admin |
+| GET /dashboard | inicio,fim; indicadores conforme regras e perfil |
+
+Criações 201, repetição idempotente 200, consultas/alterações 200. Não expor senha_hash. Listagens vendedor respeitam propriedade; estoque consultável por vendedor, alterações admin. Documentar contratos concretos gerados e alinhar frontend a eles. Bootstrap admin por variáveis explícitas somente se não houver admin; falhar com mensagem segura quando configuração necessária estiver ausente.
+
+## Correções de contrato — Bloco 1
+
+- Campos inteiros de entrada não aceitam números JSON de ponto flutuante,
+  inclusive 1.0; erro 400. BigDecimal monetário permanece decimal. Quantidade
+  de item/entrada e deltaQuantidade de ajuste são obrigatórios; pesoGramas
+  continua opcional. Parâmetros inteiros de consulta rejeitam frações.
+- Novo recebimento em venda anônima após estorno deve quitar todo o saldo.
+  Caso deixe saldo parcial, responder 409/CLIENTE_OBRIGATORIO sem lançamento.
+  Estorno/cancelamento e repetição idempotente do original permanecem válidos.
+- JWT recebido exige expiração futura válida; exp ausente, inválido, vencido ou
+  igual ao instante atual resulta em 401. Emissão permanece em 900 segundos.
+- Respostas 401 incluem WWW-Authenticate: Bearer; respostas 405 preservam Allow.
+- 415 para Content-Type não suportado e 406 para representação não aceitável,
+  preservando cabeçalhos do Spring, incluindo Accept quando disponível.
+  Nesses dois erros, responder ProblemDetail em application/problem+json somente
+  se Accept admitir essa representação (ou estiver ausente); caso contrário,
+  responder sem corpo. Respeitar q=0 específico, mesmo com wildcard permitido.
+- Login pode retornar 429/LIMITE_LOGIN após o limite local de tentativas.
+  OpenAPI documenta 429 no login, 405/406 nas operações, 415 nas operações com
+  corpo, os cabeçalhos 401/405 e os campos inteiros obrigatórios.
+
+## Correções de contrato — Bloco 2
+
+- GET /clientes, GET /clientes/{id}, POST /clientes e PATCH /clientes/{id}
+  retornam ClienteView com `version`, inteiro int64 não negativo gerenciado
+  pelo servidor. Na listagem, o campo pertence a cada elemento de content.
+  POST mantém os campos de criação anteriores; enviar version no POST é 400.
+- PATCH /clientes/{id} exige `version` não nulo e não negativo, inclusive para
+  desativar/reativar. Os demais campos permanecem opcionais. Exemplo:
+  `{"ativo":false,"version":7}`. Retorna a versão atual após flush; ela só é
+  incrementada pelo JPA se ocorrer alteração persistida.
+- Version ausente, nulo, negativo, fracionário, malformado ou fora de int64:
+  400. Version diferente da versão lida: 409/VERSAO_DESATUALIZADA. Corrida
+  detectada na persistência: 409/CONFLITO, sem mensagem interna do provedor.
+  Consumidor deve consultar o estado atual antes de decidir reenviar.
+- GET /vendas preserva JSON, paginação, filtros, ordenação e propriedade. A
+  listagem usa totais agregados em lote; histórico de pagamentos permanece
+  nas respostas de detalhe. Vendas sem pagamentos válidos têm totalPago zero;
+  canceladas têm saldoAReceber zero. Nenhuma alteração nos DTOs de vendas.
+
+## Correções de contrato — Bloco 3
+
+Respostas 500/ERRO_INTERNO do handler global acrescentam `eventId`, string UUID
+gerada no servidor. Esse identificador permite localizar o único registro
+interno do evento. Status, title, code e detail seguro permanecem; nenhuma
+mensagem interna, classe de exceção ou stack trace é enviada. Exemplo dos
+campos relevantes: `{"status":500,"code":"ERRO_INTERNO","detail":"Não foi possível concluir a operação.","eventId":"00000000-0000-4000-8000-000000000001"}`.
+
+OpenAPI documenta eventId como string/uuid somente nos schemas 500 das 25
+operações existentes. Não é ID fornecido pelo cliente nem cabeçalho novo.
+Erros esperados não recebem eventId. Nenhuma alteração em rotas, parâmetros,
+DTOs, validações, códigos HTTP, cabeçalhos ou respostas de sucesso; o
+encapsulamento das entidades não participa do contrato REST.
+
+## Compatibilidade de stack — Bloco 4
+
+Migração para Boot 4.2/Jackson 3 preserva as 19 rotas e 25 operações, DTOs,
+OpenAPI, respostas de sucesso, status/cabeçalhos de erro, autenticação e eventId.
+Valores BigDecimal mantêm precisão; LocalDate e Instant continuam strings ISO.
+Inteiros nulos/omissos mantêm o caminho de validação anterior (quantidades com
+@Min retornam 400/VALIDACAO com fieldErrors); frações continuam 400 sem truncar.
+O parser exige um único objeto JSON: conteúdo adicional após o objeto é
+requisição inválida, 400/REQUISICAO_INVALIDA antes de executar o serviço.
+
+## Precisões finais — reauditoria
+
+- JWT com subject ausente, vazio ou UUID malformado recebe 401/NAO_AUTENTICADO,
+  ProblemDetail e WWW-Authenticate: Bearer. Subject deve ser UUID textual
+  canônico, com hexadecimal em qualquer caixa. Usuário inexistente/inativo
+  também recebe 401; atividade e perfil atuais vêm do servidor. Assinatura,
+  exp/nbf/emissor/audiência e emissão de 900 segundos permanecem.
+- Nos corpos JSON, enums exigem seus nomes textuais; ordinais numéricos e
+  strings numéricas não são aceitos. Booleanos exigem true/false JSON, não
+  números ou strings. Números, inclusive dinheiro, não aceitam strings;
+  campos textuais não aceitam números/booleanos. Datas não aceitam números.
+  String vazia não representa null para enum, número, booleano, data ou UUID.
+  Incompatibilidades retornam 400/REQUISICAO_INVALIDA antes dos serviços.
+- Null real e omissões preservam as regras anteriores de campos opcionais e
+  PATCH; quantidades obrigatórias continuam sujeitas a Bean Validation.
+  Texto opcional pode continuar vazio. BigDecimal numérico preserva precisão;
+  datas ISO, UUIDs e nomes válidos dos enums permanecem. Parâmetros de query
+  mantêm a conversão textual própria de HTTP, sem confundi-la com corpo JSON.
+- Não há mudança em rotas, DTOs, schemas, status de sucesso ou campos de erro.
+  O endurecimento rejeita entradas incompatíveis com os tipos já documentados.
+
+## Bootstrap administrativo — operação, sem endpoint REST
+
+Não existe rota pública para cadastro/bootstrap. No primeiro startup sem ADMIN
+ativo, o operador de implantação informa nome, email e senha por
+`BWSERP_ADMIN_NOME`, `BWSERP_ADMIN_EMAIL` e `BWSERP_ADMIN_SENHA`. A senha segue
+as validações do cadastro: 12 a 72 caracteres e no máximo 72 bytes UTF-8.
+Email é normalizado para minúsculas após validação; o armazenamento usa BCrypt.
+Se já existir ADMIN ativo, o runner não altera usuários nem exige valores de
+bootstrap. Sem ADMIN ativo e com configuração inválida/ausente, a aplicação
+falha no startup sem expor valores. Este mecanismo de provisionamento não
+altera rotas, DTOs ou schemas OpenAPI.

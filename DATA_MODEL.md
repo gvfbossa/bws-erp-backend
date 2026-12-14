@@ -1,0 +1,194 @@
+# Modelo relacional
+IDs UUID; created_at e updated_at quando aplicáveis. FKs indexadas; restrições no banco e validações na aplicação. Valores monetários numeric(19,2), quantidades inteiras positivas. Enums como strings. Oito entidades principais:
+
+| Entidade | Campos principais |
+|---|---|
+| usuario | id, nome, email único normalizado, senha_hash, perfil ADMIN/VENDEDOR, ativo |
+| cliente | id, nome, documento opcional, telefone opcional, tipo PF/RESTAURANTE/MERCADO/DISTRIBUIDOR/OUTRO, ativo, version |
+| produto | id, sku único, nome, descrição opcional, peso_gramas opcional, preco_venda, ativo |
+| lote | id, produto_id, codigo, fabricacao opcional, validade opcional, custo_unitario, saldo_atual, version; único produto+codigo |
+| venda | id, usuario_id, cliente_id opcional, data_venda, canal PORTA_A_PORTA/VENDA_DIRETA, status CONFIRMADA/CANCELADA, valor_total, chave_idempotencia única por usuário, motivo_cancelamento, cancelada_em |
+| item_venda | id, venda_id, lote_id, quantidade, valor_unitario, custo_unitario_snapshot |
+| pagamento | id, venda_id, usuario_id, valor, forma PIX/DINHEIRO/CARTAO/BOLETO/TRANSFERENCIA, recebido_em, status RECEBIDO/ESTORNADO, motivo_estorno, chave_idempotencia, payload_hash |
+| mov_estoque | id, lote_id, item_venda_id opcional, usuario_id, tipo ENTRADA/SAIDA/PERDA/DEVOLUCAO/AJUSTE, delta_quantidade, motivo, criado_em |
+
+Produto 1:N lote; lote 1:N movimentação e item; venda 1:N item e pagamento; cliente 1:N venda; usuário 1:N venda. Item por lote permite distribuir uma venda entre lotes. Saldo materializado reconciliável com soma dos deltas; nunca negativo. Validade obrigatória para produtos perecíveis: acrescentar produto.perecivel boolean. Não armazenar total pago/status financeiro redundante: derivar dos pagamentos válidos. Documento opcional não é chave primária. Sem hard delete de vendas, lotes ou movimentos. Seed de produto apenas em perfil demo; nenhum usuário com senha padrão.
+
+## Bloco 2 — versão de cliente e leitura financeira
+
+Cliente.version é long com @Version e coluna não nula. A migration
+`V1__modelo_fisico_inicial.sql` define `cliente.version` como bigint NOT NULL,
+DEFAULT 0 e CHECK version >= 0. Lote.version e Venda.version também são bigint
+NOT NULL, DEFAULT 0, CHECK não negativo; o JPA gerencia seus incrementos. Não há
+índice isolado de version: o acesso é pela PK. A migration foi criada, mas não
+foi aplicada; homologar incrementos, update condicional e rollback em PostgreSQL.
+
+TotalRecebidoProjection é somente leitura: soma de pagamento.valor RECEBIDO,
+agrupada por venda_id e restrita aos IDs da página. Não cria tabela, coluna ou
+saldo financeiro redundante. A migration cria índices de pagamento por
+(venda_id,status) para a agregação e (venda_id,recebido_em,id) para o histórico;
+medir ambos e eventual índice parcial com EXPLAIN/dados sintéticos antes de
+qualquer ajuste. Não presumir ganho sem plano real.
+
+## Bloco 3 — encapsulamento sem mudança de schema
+
+Os oito tipos @Entity e Registro mantêm os mesmos campos, tipos e annotations
+JPA. Acesso por campo preservado: a privacidade dos atributos e os getters não
+transformam o mapeamento em acesso por propriedade. Construtores JPA protegidos,
+callbacks @PostLoad/@PostPersist/@PreUpdate e Persistable mantidos. Nenhuma
+nova coluna, tabela, FK, constraint, índice, alteração de fetch/cascade ou
+migration decorre deste bloco.
+
+Saldo de Lote muda somente por movimentar(delta, autor), sem setter de saldo,
+custo ou versão. ItemVenda preserva quantidade/preço/custo e vínculos após
+construção; Venda calcula total na composição e expõe coleção não modificável.
+Pagamento preserva valor original e registra estorno sem sobrescrever dados do
+recebimento. MovEstoque é criado completo, com instante do Clock da aplicação
+nos timestamps existentes. IDs são definidos na criação (itens usam UUID
+pré-alocado); versões de Cliente/Lote/Venda permanecem sob controle do ORM.
+Na Fase 2, homologar hidratação de campos privados, dirty checking, cascata de
+itens e invocação dos callbacks reais, além dos testes concorrentes já previstos.
+
+## Compatibilidade de persistência — Bloco 4
+
+Stack: Hibernate ORM 7.4.15.Final/Jakarta Persistence 3.2 gerenciados pelo Boot
+4.2.0. Fontes de entidades/repositories/projeções e JPQL preservados. A API JPA
+3.2 acrescenta atributos de annotations (check/comment/options/secondPrecision)
+com defaults neutros; não foram aplicados checks, opções ou precisão novos no
+modelo. Mapeamento continua por campo, com IDs, versões, vínculos e locks iguais.
+Comparação declarativa e compilação HQL sem conexão não homologam SQL/DDL ou
+precisão temporal efetiva do novo ORM: conferir com schema real da Fase 2,
+inclusive dirty checking, flush, cascatas, callbacks e concorrência. Este bloco
+posterior criou a migration inicial sem executá-la; a validação física segue
+pendente.
+
+## Fase 2 — Bloco 2.1: modelo físico PostgreSQL 17
+
+Fonte versionada: `src/main/resources/db/migration/V1__modelo_fisico_inicial.sql`.
+Flyway permanece habilitado, `ddl-auto=validate` e `clean-disabled=true`; não
+há `create/update`, comandos de limpeza, dados comerciais ou usuário padrão.
+Todas as oito entidades e campos herdados de Registro estão descritos abaixo
+e refletidos na migration.
+
+### Tipos e campos
+
+| Tabela | Campos próprios além de id/auditoria | Tipos principais e nulabilidade |
+|---|---|---|
+| usuario | nome, email, senha_hash, perfil, ativo | varchar(120/254/100/20) NOT NULL; boolean NOT NULL |
+| cliente | nome, documento, telefone, tipo, ativo, version | varchar(160/30/30/30); tipo e nome NOT NULL; ativo boolean; version bigint NOT NULL DEFAULT 0 |
+| produto | sku, nome, descricao, peso_gramas, preco_venda, perecivel, ativo | varchar(64/160/2000), integer opcional, numeric(19,2) NOT NULL, boolean NOT NULL |
+| lote | produto_id, codigo, fabricacao, validade, custo_unitario, saldo_atual, version | UUID; varchar(80); date opcionais; numeric(19,2); saldo integer NOT NULL DEFAULT 0; bigint NOT NULL DEFAULT 0 |
+| venda | usuario_id, cliente_id, data_venda, canal, status, valor_total, chave_idempotencia, payload_hash, motivo_cancelamento, cancelada_em, cancelada_por, version | UUID; timestamptz(6); varchar(25/20/100/64/500); numeric(19,2); bigint NOT NULL DEFAULT 0 |
+| item_venda | venda_id, lote_id, produto_id, quantidade, valor_unitario, custo_unitario_snapshot | UUID; integer NOT NULL; numeric(19,2) NOT NULL |
+| pagamento | venda_id, usuario_id, valor, forma, recebido_em, status, motivo_estorno, estornado_em, estornado_por, chave_idempotencia, payload_hash | UUID; numeric(19,2); timestamptz(6); varchar(20/500/100/64); chave/hash NOT NULL |
+| mov_estoque | lote_id, item_venda_id, usuario_id, tipo, delta_quantidade, motivo | UUID; item opcional; varchar(20/500); integer NOT NULL |
+
+`Registro` fornece em cada tabela: `id uuid` PK, `created_at` e `updated_at`
+como `timestamp(6) with time zone NOT NULL`, e `created_by`/`updated_by uuid`
+opcionais. Os instantes são tratados pelo JPA em UTC; validade/fabricação são
+`date` sem timezone. PostgreSQL armazena timestamptz como instante e não mantém
+o timezone original. A precisão física é de microssegundos; testar round-trip
+temporal em F2-26. IDs são atribuídos na aplicação, sem sequence/default.
+
+Enums persistidos como texto: Perfil, TipoCliente, Canal, StatusVenda, Forma,
+StatusPagamento e Movimento. StatusFinanceiro é derivado e não tem coluna.
+Valores monetários são numeric(19,2); peso/quantidades inteiros PostgreSQL.
+
+### Chaves e integridade
+
+Todas as tabelas têm PK UUID. FKs usam RESTRICT/NO ACTION, sem cascade delete:
+auditoria e usuários; lotes→produto; vendas→usuário/cliente; itens→venda e
+lote/produto; pagamentos→venda/usuário/estornador; movimentos→lote, item/lote e
+usuário. A FK composta `(lote_id, produto_id)` exige que o produto do item seja
+o produto efetivo do lote; `(item_venda_id, lote_id)` impede movimento apontar
+para item de outro lote. Chaves candidatas `UNIQUE(id, produto_id)` em lote e
+`UNIQUE(id, lote_id)` em item suportam essas FKs compostas. Exclusão de registros
+com histórico referenciado é recusada.
+
+Unicidades: `uk_usuario_email` em email canônico em minúsculas/sem espaços de
+borda; `uk_produto_sku` em SKU canônico maiúsculo/sem espaços; lote por
+(produto_id,codigo); venda por (usuario_id,chave_idempotencia); pagamento por
+(venda_id,usuario_id,chave_idempotencia). `Pagamento.chaveIdempotencia` e
+`payloadHash` passam a NOT NULL em JPA e SQL: todos os fluxos, inclusive o
+recebimento inicial, criam ambos. Hash é hexadecimal SHA-256 em minúsculas.
+
+Checks locais: enums válidos; preço de produto, total de venda, item e pagamento
+positivos; custos não negativos; peso positivo quando informado; saldo de lote
+não negativo; quantidade de item positiva; delta de estoque não zero e com sinal
+compatível com entrada/saída/perda/devolução/ajuste; motivos exigidos onde a
+regra os exige; fabricação não posterior à validade; versões não negativas;
+chaves/hash dentro do formato; estados cancelado/estornado coerentes com seus
+campos de auditoria. Não se tentam checks entre linhas para saldo contra soma de
+movimentos, soma de recebimentos versus total, cliente obrigatório para prazo
+ou último administrador; essas regras permanecem transacionais nos serviços.
+
+### Índices e consultas
+
+Os índices estão no SQL versionado. FKs em uso e autoria possuem índices de
+referência; FKs já cobertas pelo prefixo de índice composto não recebem cópia
+simples. Índices de aplicação: produto/id em lote para `bloquearProduto` e
+busca ordenada; usuário/data, cliente e data em venda para specifications e
+listagens; venda/status e venda/recebido_em/id em pagamento para agregação de
+totais e histórico; usuário em pagamento/movimento; venda e lote em item;
+lote/data/ID e data/ID nas movimentações paginadas, além de item+lote e usuário.
+O índice `ix_lote_produto` e o
+`ix_venda_usuario` isolados foram substituídos/removidos por índices compostos
+mais úteis. `ix_pagamento_venda` simples foi substituído por dois índices
+direcionados aos métodos reais do repository. Índices de FKs de auditoria
+servem à integridade referencial, não a uma consulta de aplicação atualmente
+existente.
+
+Não se cria índice especulativo para validade/saldo, busca textual, partial
+index de status ou dashboard. F2-27 deve usar EXPLAIN (ANALYZE, BUFFERS) e dados
+sintéticos representativos antes de revisar índices; medições não foram feitas
+neste bloco.
+
+### Limites de validação
+
+Build limpo e metadados Hibernate/JPQL foram verificados sem conexão. Não há
+execução da migration, validação real de sintaxe pelo servidor PostgreSQL,
+Flyway migrate/validate, `ddl-auto=validate`, constraint, FK, índices, SQL,
+rollback ou concorrência. O relatório `RELATORIO_FASE_02_BLOCO_01.md` contém
+decisões, inventário e evidências incrementais. Essa homologação permanece
+obrigatória antes de considerar o schema pronto para integração.
+
+## Fase 2 — Bloco 2.2: bootstrap e validação física
+
+O relatório `RELATORIO_FASE_02_BLOCO_02.md` registra o estado atual da V1 no
+PostgreSQL 17 local e a validação por `ddl-auto=validate`. No primeiro usuário,
+`created_by` e `updated_by` permanecem NULL, pois ainda não existe operador e
+essas colunas herdadas de `Registro` são opcionais; a FK autorreferente de
+`usuario` permite essa criação. O bootstrap não inventa um autor, não cria
+usuário padrão e usa lock transacional PostgreSQL antes de verificar/criar o
+primeiro ADMIN. Não se estendem as conclusões do startup à concorrência geral,
+rollback ou integridade de todos os fluxos.
+
+## Homologação física e JPA — Bloco 2.3A
+
+Em banco PostgreSQL 17 descartável, os testes confirmam Flyway/restart/drift,
+constraints existentes, as 28 FKs (incluindo compostas), hydration dos oito
+tipos persistentes, enum textual, valores monetários/temporais e snapshots,
+callbacks de `Registro`, `Persistable`, dirty checking, versão de Cliente e
+cascata de `Venda.itens` sem deleção histórica. Nenhuma coluna, constraint,
+relacionamento, cascade ou migration foi alterada nesta etapa. Os testes não
+homologam concorrência avançada, locks sob carga ou consultas/desempenho; ver
+`RELATORIO_FASE_02_BLOCO_03A.md`.
+
+## Evidência de persistência — Bloco 2.3C
+
+Os cenários deste bloco exercitam rollback após flush e erro no commit,
+reconciliação entre saldo de lote e ledger, agregações que usam snapshots e
+round-trip de `numeric(19,2)`, `Instant` e `LocalDate` em PostgreSQL 17. Eles não
+alteram o modelo físico nem a migration V1. A extensão da validação quantitativa
+de consultas e planos pertence ao Bloco 2.4.
+
+## Homologação final — Bloco 2.4
+
+V1 e todos os mapeamentos preservados. Foram avaliados 31 índices explícitos,
+incluindo 16 de auditoria, com planos/repetições até 50 mil vendas; nenhum
+índice foi criado/removido sem evidência. Tamanhos e avaliação individual estão
+na consolidação final de RELATORIO_FASE_02_BLOCO_04.md. Restore 17.12 preservou
+conteúdo completo, UUID/versões/auditoria/snapshots, 8 PK, 28 FK, 35 CHECK,
+7 UNIQUE, índices e histórico Flyway. Conciliação de estoque/ledger, finanças
+e dashboard e nova operação comercial após recuperação passaram. Não houve
+migration adicional ou relaxamento de constraints.

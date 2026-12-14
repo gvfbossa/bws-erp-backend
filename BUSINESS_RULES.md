@@ -1,0 +1,74 @@
+# Regras e invariantes
+1. Entrada cria lote ou adiciona quantidade a lote existente com mesmo custo/validade; divergências exigem novo lote. Lote inicia saldo zero. Movimentação e saldo na mesma transação. Ajuste exige motivo e delta não zero. Perda reduz saldo. Não vender lote vencido (validade anterior à data local) ou produto inativo. FEFO: validade mais próxima primeiro, sem validade por último, desempate por ID. Bloquear lotes em ordem determinística com lock pessimista; revalidar saldo e validade após lock. Não permitir saldo negativo, inclusive sob concorrência.
+2. Venda confirmada em uma transação: validar itens, agrupar quantidades por produto, alocar lotes, copiar preço/custo, calcular total no servidor, criar movimentos negativos. Preço informado pelo vendedor pode variar e deve ser positivo; padrão é preço de catálogo. Sem descontos separados. Idempotência: mesma chave e payload retorna venda original, payload diferente retorna 409; tratar corrida de chave única. Falha reverte tudo. Não aceitar total do cliente.
+3. Pagamento é recebimento registrado manualmente, não transação bancária. Pode ser parcial; soma válida não excede total. Bloquear venda durante registro/estorno. Venda sem pagamento ou parcial exige cliente identificado; venda anônima exige pagamento integral na criação. Recebimento inicial opcional no mesmo commit. Derivar PENDENTE/PARCIAL/PAGO. Estorno administrativo registra correção, não executa reembolso real. Cancelamento administrativo exige motivo, venda sem pagamentos válidos (estornar antes), reverte estoque uma única vez, preserva histórico. Produto devolvido impróprio deve ser registrado como perda; sem fluxo de devolução parcial no MVP.
+4. Dashboard: vendas confirmadas por data, recebimentos por data de pagamento, saldo a receber atual, custo histórico dos itens, lucro bruto = vendas - custo; não chamar de lucro líquido. Excluir vendas canceladas e pagamentos estornados. Exibir estoque baixo (limite configurável, padrão 10) e lotes vencidos/a vencer (7 dias). Estoque físico e vendável separados. Sem impostos ou despesas no cálculo.
+5. Autorizações por perfil e propriedade da venda, inclusive consultas por ID. Usuários inativos não acessam. Não aceitar identidade do operador do payload. Auditar autor e instante das operações. Erros de domínio previsíveis, sem stack trace na resposta.
+
+## Precisões do Bloco 1 da auditoria
+
+- Quantidades, deltas de estoque e peso em gramas são inteiros. Números JSON
+  de ponto flutuante (inclusive 1.0) são rejeitados com 400, sem truncamento.
+- Estorno administrativo pode deixar venda anônima temporariamente pendente
+  para cancelamento. Novo recebimento só é permitido se quitar integralmente
+  seu saldo; parcial sem cliente é conflito 409 e não cria lançamento.
+  A validação usa a venda bloqueada e a mesma transação do recebimento.
+- A verificação idempotente antecede a validação de novo recebimento: a mesma
+  chave/conteúdo retorna o registro original, inclusive se estornado ou se a
+  venda foi cancelada, sem reaplicar valor. Conteúdo diferente continua 409.
+
+## Precisões do Bloco 2 da auditoria
+
+- Listagem de vendas deriva totalPago apenas dos pagamentos RECEBIDO, em lote
+  para os IDs da página. Sem pagamentos válidos, totalPago é zero; saldo de
+  venda confirmada é total - totalPago; saldo de cancelada é zero. Status
+  financeiro continua derivado do total válido, como no detalhe. Não carregar
+  histórico completo para montar a listagem ou apenas validar um total.
+- Edição, desativação e reativação de cliente exigem version consultada pelo
+  consumidor. Versão ausente/inválida é 400; versão desatualizada ou conflito
+  concorrente é 409. Não alterar campos/auditoria quando a versão enviada já
+  divergir da versão lida. @Version protege também alterações concorrentes
+  posteriores à leitura, com rollback transacional a homologar na Fase 2.
+- A versão é gerenciada pelo JPA. Retornar o estado após flush; o consumidor
+  deve reutilizar a versão retornada ou consultar novamente após conflito.
+  PATCH sem alteração efetiva pode manter a versão; não incrementar manualmente.
+
+- Alterações de usuários ADMIN sob concorrência revalidam o perfil e a atividade
+  atuais do operador dentro da transação, depois da aquisição ordenada dos locks
+  de usuários. Um token/snapshot de operador que era ADMIN antes do lock não
+  autoriza a operação se o cadastro já foi desativado ou rebaixado.
+
+## Precisões do Bloco 3 da auditoria
+
+As invariantes anteriores permanecem. Encapsulamento impede atribuição direta
+a saldo, custos/preços históricos, total, estados, identificadores, versões e
+auditoria. Construção de itens pertence à venda ainda nova; a coleção exposta
+não permite inclusão/remoção externa. Cancelamento e estorno mantêm o primeiro
+registro em repetições. Serviços continuam a verificar perfil, propriedade,
+pagamentos válidos e estoque, sob as mesmas transações e ordem de locks.
+
+Falha inesperada devolve somente o detalhe seguro existente e um eventId
+para diagnóstico; não apresenta mensagens internas, stack traces ou causas.
+O log correspondente contém exclusivamente identificação do evento e metadados
+técnicos confiáveis. Falhas esperadas de negócio/validação não são registradas
+como erros inesperados.
+
+## Bootstrap administrativo — Fase 2
+
+No startup, depois de Flyway e validação JPA, consultar sob lock transacional se
+existe ADMIN ativo. Se existir, não validar/aplicar novamente credenciais de
+bootstrap nem alterar nenhum usuário. Se não existir, nome, email e senha
+configurados são obrigatórios e passam pelas validações de usuário existentes;
+email é normalizado e senha limitada também a 72 bytes UTF-8 antes de BCrypt.
+Usuário existente com o email configurado nunca é sobrescrito. O primeiro
+registro tem auditoria sem autor (NULL, permitido antes da existência de
+operador), sem enfraquecer a auditoria de operações posteriores. Configuração
+ausente/inválida sem ADMIN ativo impede inicialização com mensagem segura.
+
+## Homologação transacional — Bloco 2.3C
+
+Os testes PostgreSQL do bloco verificam atomicidade de operações comerciais,
+repetição idempotente após rollback, consistência entre movimentações/saldos e
+valores financeiros derivados de recebimentos válidos, cancelamentos,
+estornos e snapshots históricos. Não houve mudança nas regras comerciais; ver
+`RELATORIO_FASE_02_BLOCO_03C.md` para os cenários e limites de homologação.

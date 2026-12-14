@@ -1,0 +1,131 @@
+package br.com.bossawebsolutions.bwserp.application.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
+import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
+import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
+import jakarta.validation.Validation;
+import jakarta.validation.ValidatorFactory;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.util.Optional;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.ConnectionCallback;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+class BootstrapAdminServiceTest {
+
+    private static final ValidatorFactory VALIDATOR_FACTORY = Validation.buildDefaultValidatorFactory();
+
+    private final JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+
+    private final UsuarioRepository usuarios = mock(UsuarioRepository.class);
+
+    private final PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
+
+    private final Connection connection = mock(Connection.class);
+
+    private final PreparedStatement statement = mock(PreparedStatement.class);
+
+    private final BootstrapAdminService service = new BootstrapAdminService(jdbcTemplate, usuarios, passwordEncoder,
+            VALIDATOR_FACTORY.getValidator());
+
+    @BeforeEach
+    void configuraLockTransacional() throws Exception {
+        when(connection.prepareStatement("select pg_advisory_xact_lock(?)")).thenReturn(statement);
+        doAnswer(invocation -> {
+            ConnectionCallback<?> callback = invocation.getArgument(0);
+            return callback.doInConnection(connection);
+        }).when(jdbcTemplate).execute(any(ConnectionCallback.class));
+    }
+
+    @AfterAll
+    static void fechaValidador() {
+        VALIDATOR_FACTORY.close();
+    }
+
+    @Test
+    void criaPrimeiroAdministradorNormalizadoEComSenhaBCrypt() throws Exception {
+        when(usuarios.existsByPerfilAndAtivoTrue(Perfil.ADMIN)).thenReturn(false);
+        when(usuarios.findByEmail("admin@example.invalid")).thenReturn(Optional.empty());
+        when(passwordEncoder.encode("senha-sintetica-123")).thenReturn("hash-bcrypt-sintetico");
+        when(usuarios.saveAndFlush(any(Usuario.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.criarAdministradorSeNecessario("  Administrador local  ", "Admin@Example.Invalid",
+                "senha-sintetica-123");
+
+        var administrador = org.mockito.ArgumentCaptor.forClass(Usuario.class);
+        verify(usuarios).saveAndFlush(administrador.capture());
+        assertThat(administrador.getValue().getNome()).isEqualTo("Administrador local");
+        assertThat(administrador.getValue().getEmail()).isEqualTo("admin@example.invalid");
+        assertThat(administrador.getValue().getPerfil()).isEqualTo(Perfil.ADMIN);
+        assertThat(administrador.getValue().getSenhaHash()).isEqualTo("hash-bcrypt-sintetico");
+        assertThat(administrador.getValue().getCreatedBy()).isNull();
+        assertThat(administrador.getValue().getUpdatedBy()).isNull();
+        verify(passwordEncoder).encode("senha-sintetica-123");
+        verify(statement).setLong(1, 0x425753455250L);
+    }
+
+    @Test
+    void naoValidaNemAlteraCredenciaisQuandoJaExisteAdministradorAtivo() {
+        when(usuarios.existsByPerfilAndAtivoTrue(Perfil.ADMIN)).thenReturn(true);
+
+        service.criarAdministradorSeNecessario("", "email inválido", "");
+
+        verify(usuarios, never()).findByEmail(any());
+        verify(usuarios, never()).saveAndFlush(any());
+        verifyNoInteractions(passwordEncoder);
+    }
+
+    @Test
+    void falhaSemExporValoresQuandoConfiguracaoObrigatoriaEstaAusenteOuInvalida() {
+        when(usuarios.existsByPerfilAndAtivoTrue(Perfil.ADMIN)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.criarAdministradorSeNecessario("", "", ""))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("Configuração obrigatória do administrador inicial inválida.")
+                .hasMessageNotContaining("senha")
+                .hasMessageNotContaining("email")
+                .hasMessageNotContaining("hash");
+
+        verify(usuarios, never()).saveAndFlush(any());
+        verifyNoInteractions(passwordEncoder);
+    }
+
+    @Test
+    void rejeitaSenhaAcimaDeSetentaEDoisBytesUtf8() {
+        when(usuarios.existsByPerfilAndAtivoTrue(Perfil.ADMIN)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.criarAdministradorSeNecessario("Administrador", "admin@example.invalid",
+                "á".repeat(37))).isInstanceOf(IllegalStateException.class)
+                .hasMessage("Configuração obrigatória do administrador inicial inválida.");
+
+        verify(usuarios, never()).saveAndFlush(any());
+        verifyNoInteractions(passwordEncoder);
+    }
+
+    @Test
+    void naoSobrescreveUsuarioExistenteComEmailConfigurado() {
+        when(usuarios.existsByPerfilAndAtivoTrue(Perfil.ADMIN)).thenReturn(false);
+        when(usuarios.findByEmail("admin@example.invalid")).thenReturn(Optional.of(mock(Usuario.class)));
+
+        assertThatThrownBy(() -> service.criarAdministradorSeNecessario("Administrador", "admin@example.invalid",
+                "senha-sintetica-123")).isInstanceOf(IllegalStateException.class)
+                .hasMessage("Configuração obrigatória do administrador inicial inválida.");
+
+        verify(usuarios, never()).saveAndFlush(any());
+        verifyNoInteractions(passwordEncoder);
+    }
+}

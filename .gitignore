@@ -1,0 +1,44 @@
+# Maven build output
+/target/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Certificates and private keys
+*.pem
+*.key
+*.p12
+*.jks
+*.pfx
+
+# IDEs and editors
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+
+# Logs
+*.log
+/logs/
+
+# Generated artifacts
+/artifacts/
+/.cache/
+/tmp/
+/coverage/
+
+# Database backups
+*.dump
+*.backup
+*.sql.gz
+/backups/
+/dumps/
+
+# Operating system files
+.DS_Store
+Thumbs.db

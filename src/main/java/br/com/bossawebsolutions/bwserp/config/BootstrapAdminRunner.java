@@ -1,0 +1,34 @@
+package br.com.bossawebsolutions.bwserp.config;
+
+import br.com.bossawebsolutions.bwserp.application.service.BootstrapAdminService;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.stereotype.Component;
+
+@Component
+public class BootstrapAdminRunner implements ApplicationRunner {
+
+    private final BootstrapAdminService bootstrapAdminService;
+
+    private final String nome;
+
+    private final String email;
+
+    private final String senha;
+
+    public BootstrapAdminRunner(BootstrapAdminService bootstrapAdminService,
+            @Value("${bwserp.bootstrap.nome:}") String nome,
+            @Value("${bwserp.bootstrap.email:}") String email,
+            @Value("${bwserp.bootstrap.senha:}") String senha) {
+        this.bootstrapAdminService = bootstrapAdminService;
+        this.nome = nome;
+        this.email = email;
+        this.senha = senha;
+    }
+
+    @Override
+    public void run(ApplicationArguments args) {
+        bootstrapAdminService.criarAdministradorSeNecessario(nome, email, senha);
+    }
+}

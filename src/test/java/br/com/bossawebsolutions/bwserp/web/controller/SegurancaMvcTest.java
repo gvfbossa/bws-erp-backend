@@ -1,0 +1,700 @@
+package br.com.bossawebsolutions.bwserp.web.controller;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import br.com.bossawebsolutions.bwserp.application.dto.ClienteDto;
+import br.com.bossawebsolutions.bwserp.application.dto.EstoqueDto;
+import br.com.bossawebsolutions.bwserp.application.dto.PagamentoDto;
+import br.com.bossawebsolutions.bwserp.application.dto.Pagina;
+import br.com.bossawebsolutions.bwserp.application.dto.ProdutoDto;
+import br.com.bossawebsolutions.bwserp.application.dto.Resultado;
+import br.com.bossawebsolutions.bwserp.application.dto.UsuariosDto;
+import br.com.bossawebsolutions.bwserp.application.dto.VendaDto;
+import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoException;
+import br.com.bossawebsolutions.bwserp.application.security.LoginLimiter;
+import br.com.bossawebsolutions.bwserp.application.service.AuthService;
+import br.com.bossawebsolutions.bwserp.application.service.ClienteService;
+import br.com.bossawebsolutions.bwserp.application.service.DashboardService;
+import br.com.bossawebsolutions.bwserp.application.service.EstoqueService;
+import br.com.bossawebsolutions.bwserp.application.service.ProdutoService;
+import br.com.bossawebsolutions.bwserp.application.service.UsuarioService;
+import br.com.bossawebsolutions.bwserp.application.service.VendaService;
+import br.com.bossawebsolutions.bwserp.config.JsonConfig;
+import br.com.bossawebsolutions.bwserp.config.OpenApiConfig;
+import br.com.bossawebsolutions.bwserp.config.SegurancaConfig;
+import br.com.bossawebsolutions.bwserp.domain.enums.Canal;
+import br.com.bossawebsolutions.bwserp.domain.enums.Forma;
+import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
+import br.com.bossawebsolutions.bwserp.domain.enums.StatusFinanceiro;
+import br.com.bossawebsolutions.bwserp.domain.enums.StatusPagamento;
+import br.com.bossawebsolutions.bwserp.domain.enums.StatusVenda;
+import br.com.bossawebsolutions.bwserp.domain.enums.TipoCliente;
+import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
+import br.com.bossawebsolutions.bwserp.domain.support.EntidadesFixture;
+import br.com.bossawebsolutions.bwserp.web.exception.Erros;
+import br.com.bossawebsolutions.bwserp.web.exception.ErrosSeguranca;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.assertj.core.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.springdoc.core.configuration.SpringDocConfiguration;
+import org.springdoc.core.configuration.SpringDocSecurityConfiguration;
+import org.springdoc.core.properties.SpringDocConfigProperties;
+import org.springdoc.webmvc.core.configuration.SpringDocWebMvcConfiguration;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.json.JsonMapper;
+
+@WebMvcTest(controllers = { AuthController.class, UsuariosController.class, ProdutoController.class,
+        ClienteController.class, EstoqueController.class, VendaController.class, DashboardController.class })
+@Import({ SegurancaConfig.class, LoginLimiter.class, Erros.class, ErrosSeguranca.class, OpenApiConfig.class,
+        JsonConfig.class })
+@ImportAutoConfiguration({ SpringDocConfiguration.class, SpringDocWebMvcConfiguration.class,
+        SpringDocSecurityConfiguration.class })
+@EnableConfigurationProperties(SpringDocConfigProperties.class)
+@TestPropertySource(properties = { "bwserp.jwt-secret=QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU2Nzg=",
+        "bwserp.cors-origins=http://localhost:4200" })
+@MockitoBean(types = { UsuarioService.class, AuthService.class, ProdutoService.class, ClienteService.class,
+        EstoqueService.class, VendaService.class, DashboardService.class })
+class SegurancaMvcTest {
+
+    private final JsonMapper json;
+
+    private final MockMvc mvc;
+
+    private final JwtEncoder encoder;
+
+    private final UsuarioService usuarios;
+
+    private final AuthService auth;
+
+    private final ProdutoService produtos;
+
+    private final ClienteService clientes;
+
+    private final EstoqueService estoque;
+
+    private final VendaService vendas;
+
+    private final DashboardService dashboard;
+
+    @Autowired
+    SegurancaMvcTest(JsonMapper json, MockMvc mvc, JwtEncoder encoder, UsuarioService usuarios, AuthService auth,
+            ProdutoService produtos, ClienteService clientes, EstoqueService estoque, VendaService vendas,
+            DashboardService dashboard) {
+        this.json = json;
+        this.mvc = mvc;
+        this.encoder = encoder;
+        this.usuarios = usuarios;
+        this.auth = auth;
+        this.produtos = produtos;
+        this.clientes = clientes;
+        this.estoque = estoque;
+        this.vendas = vendas;
+        this.dashboard = dashboard;
+    }
+
+    UUID id = UUID.randomUUID();
+
+    String token(Perfil perfil, Instant expires) {
+        var u = EntidadesFixture.usuario(Perfil.VENDEDOR);
+        EntidadesFixture.identificar(u, id);
+        u.atualizar(null, perfil, null, null);
+        doReturn(u).when(usuarios).ativo(id);
+        return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(),
+                JwtClaimsSet.builder().issuer("bwserp").audience(List.of("bwserp-api")).subject(id.toString())
+                .issuedAt(Instant.now().minusSeconds(20)).expiresAt(expires).build())).getTokenValue();
+    }
+
+    String token(Perfil perfil) {
+        return token(perfil, Instant.now().plusSeconds(900));
+    }
+
+    @Test
+    void openApiGeradoDocumentaRotasDTOsEIdempotenciaSemEntidades() throws Exception {
+        var result = mvc.perform(get("/v3/api-docs").header("Authorization", "Bearer " + token(Perfil.ADMIN)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.info.title").value("BWS ERP"))
+                .andExpect(jsonPath("$.paths['/api/v1/produtos'].post.requestBody.content['application/json'].schema['$ref']")
+                .value("#/components/schemas/ProdutoCriar"))
+                .andExpect(jsonPath("$.paths['/api/v1/vendas'].post.requestBody.content['application/json'].schema['$ref']")
+                .value("#/components/schemas/VendaCriar"))
+                .andExpect(jsonPath("$.paths['/api/v1/vendas/{id}/pagamentos'].post.requestBody.content['application/json'].schema['$ref']")
+                .value("#/components/schemas/PagamentoCriar"))
+                .andExpect(jsonPath("$.components.schemas.DashboardView.properties.indicadores").exists())
+                .andExpect(jsonPath("$.components.schemas.VendaView.properties.financeiro").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/vendas'].post.responses['201']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/vendas/{id}/pagamentos'].post.responses['200']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.security").isEmpty()).andReturn();
+        String json = result.getResponse().getContentAsString();
+        var api = this.json.readTree(json);
+        Map<String, List<String>> obrigatorios = Map.ofEntries(Map.entry("VendaItem", List.of("produtoId",
+                "quantidade")), Map.entry("VendaCriar", List.of("canal", "itens")), Map.entry("EstoqueEntrada",
+                List.of("produtoId", "codigoLote", "custoUnitario", "quantidade")), Map.entry("EstoqueAjuste",
+                List.of("loteId", "deltaQuantidade", "motivo", "tipo")), Map.entry("ProdutoCriar", List.of("sku",
+                "nome", "precoVenda", "perecivel")), Map.entry("PagamentoCriar", List.of("forma", "valor")),
+                Map.entry("ClienteCriar", List.of("nome", "tipo")), Map.entry("ClienteEditar", List.of("version")),
+                Map.entry("UsuarioCriar", List.of("nome", "email", "senha", "perfil")), Map.entry("UsuarioLogin",
+                List.of("email", "senha")), Map.entry("VendaMotivo", List.of("motivo")));
+        obrigatorios.forEach((schema, campos) -> {
+            List<String> reais = new ArrayList<>();
+            api.path("components").path("schemas").path(schema).path("required").forEach(n -> reais.add(n.asString()));
+            assertThat(reais).as(schema).containsExactlyInAnyOrderElementsOf(campos);
+        });
+        api.path("paths").properties().forEach(path -> path.getValue().properties().forEach(operacao -> {
+            var respostas = operacao.getValue().path("responses");
+            assertThat(respostas.path("500").path("content").path("application/problem+json").path("schema")
+                    .path("properties").path("eventId").path("format").asString()).isEqualTo("uuid");
+            assertThat(respostas.path("400").path("content").path("application/problem+json").path("schema")
+                    .path("properties").has("eventId")).isFalse();
+            assertThat(respostas.has("405")).isTrue();
+            assertThat(respostas.has("406")).isTrue();
+            assertThat(respostas.path("401").path("headers").has("WWW-Authenticate")).isTrue();
+            assertThat(respostas.path("405").path("headers").has("Allow")).isTrue();
+            assertThat(respostas.has("415")).isEqualTo(operacao.getValue().has("requestBody"));
+            assertThat(respostas.has("429")).isEqualTo(path.getKey().equals("/api/v1/auth/login"));
+        }));
+        assertThat(api.path("paths").size()).isEqualTo(19);
+        var versaoEditar = api.path("components").path("schemas").path("ClienteEditar").path("properties")
+                .path("version");
+        assertThat(versaoEditar.path("type").asString()).isEqualTo("integer");
+        assertThat(versaoEditar.path("format").asString()).isEqualTo("int64");
+        assertThat(versaoEditar.has("minimum")).isTrue();
+        assertThat(versaoEditar.path("minimum").asLong()).isZero();
+        var clienteView = api.path("components").path("schemas").path("ClienteView");
+        assertThat(clienteView.path("properties").path("version").path("readOnly").asBoolean()).isTrue();
+        assertThat(clienteView.path("required").toString()).contains("version");
+        assertThat(api.path("components").path("schemas").path("ClienteCriar").path("properties").has("version"))
+                .isFalse();
+        Assertions.assertThat(json).doesNotContain("senhaHash", "senha_hash", "payloadHash");
+        Files.writeString(Path.of("target/openapi.json"), json);
+    }
+
+    @Test
+    void anonimoRecebeProblemDetail401() throws Exception {
+        mvc.perform(get("/api/v1/produtos")).andExpect(status().isUnauthorized()).andExpect(content()
+                .contentTypeCompatibleWith("application/problem+json")).andExpect(jsonPath("$.code")
+                .value("NAO_AUTENTICADO")).andExpect(header().string("WWW-Authenticate", "Bearer"));
+    }
+
+    @Test
+    void vendedorNaoAlteraEstoqueUsuariosOuCatalogo() throws Exception {
+        var t = token(Perfil.VENDEDOR);
+        String[] rotas = { "/api/v1/estoque/entradas", "/api/v1/estoque/ajustes", "/api/v1/usuarios",
+                "/api/v1/produtos", "/api/v1/vendas/" + UUID.randomUUID() + "/cancelamento",
+                "/api/v1/vendas/" + UUID.randomUUID() + "/pagamentos/" + UUID.randomUUID() + "/estorno" };
+        for (var rota : rotas) {
+            mvc.perform(post(rota).header("Authorization", "Bearer " + t).contentType(MediaType.APPLICATION_JSON)
+                    .content("{}")).andExpect(status().isForbidden());
+        }
+        mvc.perform(get("/api/v1/usuarios").header("Authorization", "Bearer " + t)).andExpect(status().isForbidden());
+        verifyNoInteractions(estoque, produtos, vendas);
+    }
+
+    @Test
+    void vendedorConsultaCatalogoEEstoque() throws Exception {
+        var t = token(Perfil.VENDEDOR);
+        UUID produto = UUID.randomUUID();
+        when(produtos.listar(null, null, 0, 20)).thenReturn(new Pagina<>(List.of(new ProdutoDto.View(produto, "AUD-01",
+                "Sintético", null, 250, new BigDecimal("6.25"), false, true)), 1, 1, 0, 20));
+        when(estoque.saldos(null, 0, 20)).thenReturn(new Pagina<>(List.of(new EstoqueDto.Saldo(produto, "Sintético", 10,
+                5)), 1, 1, 0, 20));
+        mvc.perform(get("/api/v1/produtos").header("Authorization", "Bearer " + t)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1)).andExpect(jsonPath("$.content[0].id")
+                .value(produto.toString())).andExpect(jsonPath("$.content[0].precoVenda").value(6.25));
+        mvc.perform(get("/api/v1/estoque/saldos").header("Authorization", "Bearer " + t)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1)).andExpect(jsonPath("$.content[0].fisico").value(10))
+                .andExpect(jsonPath("$.content[0].vendavel").value(5));
+    }
+
+    @Test
+    void inativoETokenExpiradoRejeitados() throws Exception {
+        var t = token(Perfil.VENDEDOR);
+        when(usuarios.ativo(id)).thenThrow(new AutenticacaoException("NAO_AUTENTICADO", "Autenticação necessária."));
+        mvc.perform(get("/api/v1/produtos").header("Authorization", "Bearer " + t)).andExpect(status()
+                .isUnauthorized());
+        var expirado = token(Perfil.ADMIN, Instant.now().minusSeconds(1));
+        mvc.perform(get("/api/v1/produtos").header("Authorization", "Bearer " + expirado)).andExpect(status()
+                .isUnauthorized());
+    }
+
+    @Test
+    void produtoInvalidoTemFieldErrorsSemExporPayload() throws Exception {
+        mvc.perform(post("/api/v1/produtos").header("Authorization", "Bearer " + token(Perfil.ADMIN))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"sku\":\"\",\"nome\":\"Teste\",\"precoVenda\":-1,\"perecivel\":true}")).andExpect(status()
+                .isBadRequest()).andExpect(jsonPath("$.fieldErrors.sku").exists())
+                .andExpect(jsonPath("$.fieldErrors.precoVenda").exists()).andExpect(jsonPath("$.stackTrace")
+                .doesNotExist());
+    }
+
+    @Test
+    void vendaExigeChaveETotalDoClienteERejeitado() throws Exception {
+        var t = token(Perfil.VENDEDOR);
+        String body = "{\"canal\":\"VENDA_DIRETA\",\"itens\":[{\"produtoId\":\"" + UUID.randomUUID() + "\",\"quantidade\":1}]}";
+        mvc.perform(post("/api/v1/vendas").header("Authorization", "Bearer " + t)
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/vendas").header("Authorization", "Bearer " + t).header("Idempotency-Key", "v1")
+                .contentType(MediaType.APPLICATION_JSON).content(body.substring(0,
+                body.length() - 1) + ",\"valorTotal\":1}")).andExpect(status().isBadRequest());
+        verifyNoInteractions(vendas);
+    }
+
+    @Test
+    void criacaoERepeticaoTemStatusDistintos() throws Exception {
+        var t = token(Perfil.VENDEDOR);
+        var view = vendaSintetica();
+        when(vendas.criar(any(), eq("v1"), any())).thenReturn(new Resultado<>(view, false))
+                .thenReturn(new Resultado<>(view, true));
+        String body = "{\"clienteId\":\"" + view.clienteId() + "\",\"canal\":\"VENDA_DIRETA\",\"itens\":[{\"produtoId\":\"" + view.itens()
+                .getFirst().produtoId() + "\",\"quantidade\":1}]}";
+        mvc.perform(post("/api/v1/vendas").header("Authorization", "Bearer " + t).header("Idempotency-Key", "v1")
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(view.id().toString())).andExpect(jsonPath("$.valorTotal").value(6.25))
+                .andExpect(jsonPath("$.itens[0].quantidade").value(1));
+        mvc.perform(post("/api/v1/vendas").header("Authorization", "Bearer " + t).header("Idempotency-Key", "v1")
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(view.id().toString()))
+                .andExpect(jsonPath("$.financeiro.saldoAReceber").value(6.25));
+    }
+
+    @Test
+    void corsRejeitaOrigemForaDaAllowlist() throws Exception {
+        mvc.perform(options("/api/v1/produtos").header("Origin", "https://example.invalid")
+                .header("Access-Control-Request-Method", "GET")).andExpect(status().isForbidden());
+        mvc.perform(options("/api/v1/produtos").header("Origin", "http://localhost:4200")
+                .header("Access-Control-Request-Method", "GET")).andExpect(status().isOk()).andExpect(header()
+                .string("Access-Control-Allow-Origin", "http://localhost:4200"));
+    }
+
+    @Test
+    void limiteLoginRetorna429SemDadosSensitivos() throws Exception {
+        when(auth.login(any())).thenReturn(loginSintetico());
+        for (int i = 0; i < 10; i++) {
+            mvc.perform(post("/api/v1/auth/login").with(req -> {
+                req.setRemoteAddr("192.0.2.42");
+                return req;
+            }).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"email\":\"limite@example.invalid\",\"senha\":\"senha-sintetica\"}")).andExpect(status()
+                    .isOk()).andExpect(jsonPath("$.expiresIn").value(900)).andExpect(jsonPath("$.usuario.id")
+                    .value(id.toString()));
+        }
+        mvc.perform(post("/api/v1/auth/login").with(req -> {
+            req.setRemoteAddr("192.0.2.42");
+            return req;
+        }).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"limite@example.invalid\",\"senha\":\"senha-sintetica\"}")).andExpect(status()
+                .isTooManyRequests()).andExpect(jsonPath("$.code").value("LIMITE_LOGIN")).andExpect(jsonPath("$.senha")
+                .doesNotExist());
+    }
+
+    @Test
+    void loginPublicoMasSemRegistroPublico() throws Exception {
+        when(auth.login(any())).thenReturn(loginSintetico());
+        mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"teste@example.invalid\",\"senha\":\"senha-sintetica\"}")).andExpect(status()
+                .isOk()).andExpect(jsonPath("$.accessToken").isNotEmpty()).andExpect(jsonPath("$.expiresIn").value(900))
+                .andExpect(jsonPath("$.usuario.perfil").value("VENDEDOR"));
+        mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnauthorized()).andExpect(header().string("WWW-Authenticate", "Bearer"));
+    }
+
+    @Test
+    void erroDeDominioPreservaContrato() throws Exception {
+        when(vendas.consultar(any(), any())).thenThrow(RegraException.ausente());
+        mvc.perform(get("/api/v1/vendas/" + UUID.randomUUID()).header("Authorization", "Bearer " + token(Perfil.ADMIN)))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NAO_ENCONTRADO"));
+    }
+
+    static Stream<Arguments> camposInteirosFracionarios() {
+        String produto = "00000000-0000-0000-0000-000000000001";
+        return Stream.of("1.9", "-1.9", "1.0").flatMap(valor -> Stream.of(Arguments.of("POST", "/api/v1/vendas",
+                "{\"canal\":\"VENDA_DIRETA\",\"itens\":[{\"produtoId\":\"" + produto + "\",\"quantidade\":" + valor + "}]}"),
+                Arguments.of("POST", "/api/v1/estoque/entradas",
+                "{\"produtoId\":\"" + produto + "\",\"codigoLote\":\"AUD-01\",\"custoUnitario\":1.25,\"quantidade\":" + valor + "}"),
+                Arguments.of("POST", "/api/v1/estoque/ajustes",
+                "{\"loteId\":\"" + produto + "\",\"tipo\":\"AJUSTE\",\"motivo\":\"Sintético\",\"deltaQuantidade\":" + valor + "}"),
+                Arguments.of("POST", "/api/v1/produtos",
+                "{\"sku\":\"AUD-01\",\"nome\":\"Sintético\",\"precoVenda\":1.25,\"perecivel\":false,\"pesoGramas\":" + valor + "}"),
+                Arguments.of("PATCH", "/api/v1/produtos/" + produto, "{\"pesoGramas\":" + valor + "}")));
+    }
+
+    @ParameterizedTest
+    @MethodSource("camposInteirosFracionarios")
+    void rejeitaNumerosFracionariosAntesDoServico(String metodo, String rota, String corpo) throws Exception {
+        mvc.perform(request(HttpMethod.valueOf(metodo), rota).header("Authorization", "Bearer " + token(Perfil.ADMIN))
+                .header("Idempotency-Key", "audit-inteiro").contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("REQUISICAO_INVALIDA"));
+        verifyNoInteractions(vendas, estoque, produtos);
+    }
+
+    @Test
+    void preservaQuantidadeInteiraEPrecoDecimal() throws Exception {
+        UUID produtoId = UUID.randomUUID();
+        var resposta = new ProdutoDto.View(produtoId, "AUD-01", "Sintético", null, 250, new BigDecimal("1.25"), false,
+                true);
+        when(produtos.criar(any(), any())).thenReturn(resposta);
+        mvc.perform(post("/api/v1/produtos").header("Authorization", "Bearer " + token(Perfil.ADMIN))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"sku\":\"AUD-01\",\"nome\":\"Sintético\",\"pesoGramas\":250,\"precoVenda\":1.25,\"perecivel\":false}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(produtoId.toString()))
+                .andExpect(jsonPath("$.precoVenda").value(1.25)).andExpect(jsonPath("$.pesoGramas").value(250));
+        var captor = ArgumentCaptor.forClass(ProdutoDto.Criar.class);
+        verify(produtos).criar(any(), captor.capture());
+        assertThat(captor.getValue().precoVenda()).isEqualByComparingTo("1.25");
+        assertThat(captor.getValue().pesoGramas()).isEqualTo(250);
+    }
+
+    private UsuariosDto.UsuarioView usuarioSintetico() {
+        return new UsuariosDto.UsuarioView(id, "Operador sintético", "teste@example.invalid", Perfil.VENDEDOR, true);
+    }
+
+    private UsuariosDto.Token loginSintetico() {
+        return new UsuariosDto.Token("token-exclusivamente-sintetico", 900, usuarioSintetico());
+    }
+
+    private VendaDto.View vendaSintetica() {
+        UUID venda = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        return new VendaDto.View(venda, id, id, Instant.parse("2026-12-07T12:00:00Z"), Canal.VENDA_DIRETA,
+                StatusVenda.CONFIRMADA, new BigDecimal("6.25"), List.of(new VendaDto.ItemView(id, id, id, 1,
+                new BigDecimal("6.25"), new BigDecimal("2.00"))), new PagamentoDto.Resumo(new BigDecimal("0.00"),
+                new BigDecimal("6.25"), StatusFinanceiro.PENDENTE, List.of()), null, null, null);
+    }
+
+    @Test
+    void conteudoNaoSuportadoRetorna415ComProblemDetailEAccept() throws Exception {
+        mvc.perform(post("/api/v1/produtos").header("Authorization", "Bearer " + token(Perfil.ADMIN))
+                .contentType(MediaType.APPLICATION_XML).accept(MediaType.APPLICATION_PROBLEM_JSON)
+                .content("<produto/>")).andExpect(status().isUnsupportedMediaType()).andExpect(header().string("Accept",
+                containsString("application/json"))).andExpect(content()
+                .contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)).andExpect(jsonPath("$.code")
+                .value("TIPO_MIDIA_NAO_SUPORTADO"));
+        verifyNoInteractions(produtos);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "application/xml", "application/json", "application/problem+json;q=0, */*;q=1" })
+    void conteudoNaoSuportadoNaoForcaCorpoIncompativel(String accept) throws Exception {
+        mvc.perform(post("/api/v1/produtos").header("Authorization", "Bearer " + token(Perfil.ADMIN))
+                .contentType(MediaType.APPLICATION_XML).header("Accept", accept).content("<produto/>"))
+                .andExpect(status().isUnsupportedMediaType()).andExpect(header().string("Accept",
+                containsString("application/json"))).andExpect(content().string(""));
+        verifyNoInteractions(produtos);
+    }
+
+    @Test
+    void respostaNaoAceitavelRetorna406SemErroRecursivo() throws Exception {
+        when(usuarios.me(any())).thenReturn(usuarioSintetico());
+        mvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + token(Perfil.VENDEDOR))
+                .accept(MediaType.APPLICATION_XML)).andExpect(status().isNotAcceptable()).andExpect(content()
+                .string("")).andExpect(header().string("Accept", containsString("application/json")));
+        verify(usuarios).me(any());
+    }
+
+    @Test
+    void metodoInvalidoPreservaAllow() throws Exception {
+        mvc.perform(put("/api/v1/produtos").header("Authorization", "Bearer " + token(Perfil.ADMIN))).andExpect(status()
+                .isMethodNotAllowed()).andExpect(header().string("Allow", allOf(containsString("GET"),
+                containsString("POST")))).andExpect(jsonPath("$.code").value("METODO_INVALIDO"));
+    }
+
+    @Test
+    void falhaDeLoginIncluiDesafioBearer() throws Exception {
+        when(auth.login(any())).thenThrow(new AutenticacaoException("CREDENCIAIS_INVALIDAS", "Credenciais inválidas."));
+        mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"teste@example.invalid\",\"senha\":\"senha-sintetica\"}")).andExpect(status()
+                .isUnauthorized()).andExpect(header().string("WWW-Authenticate", "Bearer")).andExpect(jsonPath("$.code")
+                .value("CREDENCIAIS_INVALIDAS"));
+    }
+
+    @Test
+    void tokenSemExpiracaoEAssinaturaInvalidaRetornam401NoFiltro() throws Exception {
+        String semExpiracao = encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(),
+                JwtClaimsSet.builder().issuer("bwserp").audience(List.of("bwserp-api")).subject(id.toString()).build()))
+                .getTokenValue();
+        for (String invalido : List.of(semExpiracao, "token.invalido.sintetico")) {
+            mvc.perform(get("/api/v1/produtos").header("Authorization", "Bearer " + invalido)).andExpect(status()
+                    .isUnauthorized()).andExpect(header().string("WWW-Authenticate", "Bearer"))
+                    .andExpect(jsonPath("$.code").value("NAO_AUTENTICADO"));
+        }
+        verifyNoInteractions(produtos, usuarios);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "page", "size", "saldoMin" })
+    void parametrosInteirosDeConsultaRejeitamFracao(String parametro) throws Exception {
+        mvc.perform(get("/api/v1/estoque/lotes").header("Authorization", "Bearer " + token(Perfil.VENDEDOR))
+                .param(parametro, "1.9")).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code")
+                .value("REQUISICAO_INVALIDA"));
+        verifyNoInteractions(estoque);
+    }
+
+    @Test
+    void entradaEAjusteInteirosRetornamCorpoComSaldoECustoDecimal() throws Exception {
+        String t = token(Perfil.ADMIN);
+        UUID produto = UUID.randomUUID();
+        UUID lote = UUID.randomUUID();
+        when(estoque.entrada(any(), any())).thenReturn(new EstoqueDto.LoteView(lote, produto, "AUD-01", null, null,
+                new BigDecimal("2.25"), 10, 0));
+        when(estoque.ajustar(any(), any())).thenReturn(new EstoqueDto.LoteView(lote, produto, "AUD-01", null, null,
+                new BigDecimal("2.25"), 8, 1));
+        mvc.perform(post("/api/v1/estoque/entradas").header("Authorization", "Bearer " + t)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"produtoId\":\"" + produto + "\",\"codigoLote\":\"AUD-01\",\"custoUnitario\":2.25,\"quantidade\":10}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(lote.toString()))
+                .andExpect(jsonPath("$.saldoAtual").value(10)).andExpect(jsonPath("$.custoUnitario").value(2.25));
+        mvc.perform(post("/api/v1/estoque/ajustes").header("Authorization", "Bearer " + t)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"loteId\":\"" + lote + "\",\"tipo\":\"PERDA\",\"motivo\":\"Sintético\",\"deltaQuantidade\":-2}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.saldoAtual").value(8));
+        verify(estoque).entrada(any(), argThat(d -> d.quantidade() == 10 && d.custoUnitario()
+                .compareTo(new BigDecimal("2.25")) == 0));
+        verify(estoque).ajustar(any(), argThat(d -> d.deltaQuantidade() == -2));
+    }
+
+    @Test
+    void recebimentoCriadoERepetidoRetornamMesmoCorpoFinanceiro() throws Exception {
+        UUID venda = UUID.randomUUID();
+        UUID pagamento = UUID.randomUUID();
+        var view = new PagamentoDto.View(pagamento, venda, id, new BigDecimal("50.25"), Forma.PIX,
+                Instant.parse("2026-12-07T12:00:00Z"), StatusPagamento.RECEBIDO, null, null, null);
+        when(vendas.receber(any(), eq(venda), eq("p1"), any())).thenReturn(new Resultado<>(view, false))
+                .thenReturn(new Resultado<>(view, true));
+        String t = token(Perfil.VENDEDOR);
+        for (int statusEsperado : new int[] { 201, 200 }) {
+            mvc.perform(post("/api/v1/vendas/" + venda + "/pagamentos").header("Authorization", "Bearer " + t)
+                    .header("Idempotency-Key", "p1").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"forma\":\"PIX\",\"valor\":50.25}")).andExpect(status().is(statusEsperado))
+                    .andExpect(jsonPath("$.id").value(pagamento.toString())).andExpect(jsonPath("$.valor").value(50.25))
+                    .andExpect(jsonPath("$.status").value("RECEBIDO"));
+        }
+        verify(vendas, times(2)).receber(any(), eq(venda), eq("p1"), argThat(d -> d.valor()
+                .compareTo(new BigDecimal("50.25")) == 0));
+    }
+
+    @Test
+    void negociacaoConsideraTodasAsLinhasDoCabecalhoAccept() throws Exception {
+        mvc.perform(post("/api/v1/produtos").header("Authorization", "Bearer " + token(Perfil.ADMIN))
+                .contentType(MediaType.APPLICATION_XML).header("Accept", "application/xml", "application/problem+json")
+                .content("<produto/>")).andExpect(status().isUnsupportedMediaType()).andExpect(content()
+                .contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)).andExpect(jsonPath("$.status")
+                .value(415));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "{}", "{\"version\":null}", "{\"version\":-1}", "{\"version\":1.9}", "{\"version\":1.0}",
+            "{\"version\":\"invalida\"}", "{\"version\":9223372036854775808}", "{\"ativo\":false}" })
+    void versaoClienteAusenteOuInvalidaRetorna400AntesDoServico(String body) throws Exception {
+        mvc.perform(patch("/api/v1/clientes/" + id).header("Authorization", "Bearer " + token(Perfil.VENDEDOR))
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+        verifyNoInteractions(clientes);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Perfil.class)
+    void clienteExpoeVersaoNaCriacaoConsultaListaEEdicao(Perfil perfil) throws Exception {
+        var inicial = new ClienteDto.View(id, "Cliente sintético", null, null, TipoCliente.OUTRO, true, 0);
+        var atualizado = new ClienteDto.View(id, "Cliente sintético", null, null, TipoCliente.OUTRO, false, 1);
+        when(clientes.criar(any(), any())).thenReturn(inicial);
+        when(clientes.consultar(id)).thenReturn(inicial);
+        when(clientes.listar(null, null, 0, 20)).thenReturn(new Pagina<>(List.of(inicial), 1, 1, 0, 20));
+        when(clientes.editar(any(), eq(id), any())).thenReturn(atualizado);
+        String t = token(perfil);
+        mvc.perform(post("/api/v1/clientes").header("Authorization", "Bearer " + t)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"nome\":\"Cliente sintético\",\"tipo\":\"OUTRO\"}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.version").value(0));
+        mvc.perform(get("/api/v1/clientes/" + id).header("Authorization", "Bearer " + t)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(0));
+        mvc.perform(get("/api/v1/clientes").header("Authorization", "Bearer " + t)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].version").value(0));
+        mvc.perform(patch("/api/v1/clientes/" + id).header("Authorization", "Bearer " + t)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"ativo\":false,\"version\":0}")).andExpect(status()
+                .isOk()).andExpect(jsonPath("$.version").value(1)).andExpect(jsonPath("$.ativo").value(false));
+        verify(clientes).editar(argThat(op -> op.perfil() == perfil), eq(id), argThat(d -> d.version() == 0
+                && Boolean.FALSE.equals(d.ativo())));
+    }
+
+    @Test
+    void versaoClienteDesatualizadaRetorna409SemDetalhesDePersistencia() throws Exception {
+        when(clientes.editar(any(), eq(id), any())).thenThrow(RegraException.conflito("VERSAO_DESATUALIZADA",
+                "Cadastro alterado. Consulte novamente antes de editar."));
+        mvc.perform(patch("/api/v1/clientes/" + id).header("Authorization", "Bearer " + token(Perfil.VENDEDOR))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"ativo\":false,\"version\":0}")).andExpect(status()
+                .isConflict()).andExpect(jsonPath("$.code").value("VERSAO_DESATUALIZADA"))
+                .andExpect(jsonPath("$.stackTrace").doesNotExist());
+    }
+
+    @Test
+    void conflitoOtimistaDoClienteRetorna409ComMensagemSegura() throws Exception {
+        when(clientes.editar(any(), eq(id), any()))
+                .thenThrow(new ObjectOptimisticLockingFailureException("Detalhe interno sintético", null));
+        mvc.perform(patch("/api/v1/clientes/" + id).header("Authorization", "Bearer " + token(Perfil.VENDEDOR))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"ativo\":false,\"version\":0}")).andExpect(status()
+                .isConflict()).andExpect(jsonPath("$.code").value("CONFLITO")).andExpect(content()
+                .string(not(containsString("Detalhe interno")))).andExpect(jsonPath("$.stackTrace").doesNotExist());
+    }
+
+    @Test
+    void consumidorNaoDefineVersaoNaCriacaoDoCliente() throws Exception {
+        mvc.perform(post("/api/v1/clientes").header("Authorization", "Bearer " + token(Perfil.VENDEDOR))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"nome\":\"Cliente sintético\",\"tipo\":\"OUTRO\",\"version\":0}")).andExpect(status()
+                .isBadRequest());
+        verifyNoInteractions(clientes);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "null", "ausente" })
+    void quantidadeNulaOuOmitidaPreservaErroDeValidacao(String quantidade) throws Exception {
+        String campo = quantidade.equals("ausente") ? "" : ",\"quantidade\":null";
+        String corpo = "{\"canal\":\"VENDA_DIRETA\",\"itens\":[{\"produtoId\":\"" + id + "\"" + campo + "}]}";
+        mvc.perform(post("/api/v1/vendas").header("Authorization", "Bearer " + token(Perfil.VENDEDOR))
+                .header("Idempotency-Key", "quantidade-nula").contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDACAO"))
+                .andExpect(jsonPath("$.fieldErrors['itens[0].quantidade']").exists());
+        verifyNoInteractions(vendas);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "{}", "conteudo-invalido" })
+    void rejeitaConteudoDepoisDoObjetoJsonAntesDoServico(String sufixo) throws Exception {
+        String corpo = "{\"sku\":\"SINTETICO\",\"nome\":\"Sintético\",\"precoVenda\":1.25,\"perecivel\":false}";
+        mvc.perform(post("/api/v1/produtos").header("Authorization", "Bearer " + token(Perfil.ADMIN))
+                .contentType(MediaType.APPLICATION_JSON).content(corpo + sufixo))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("REQUISICAO_INVALIDA"));
+        verifyNoInteractions(produtos);
+    }
+
+    @Test
+    void autenticacaoBearerNaoCriaSessaoNemAutenticaRequisicaoSeguinte() throws Exception {
+        when(usuarios.me(any())).thenReturn(usuarioSintetico());
+        var autenticada = mvc.perform(get("/api/v1/auth/me")
+                .header("Authorization", "Bearer " + token(Perfil.VENDEDOR)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id.toString()))
+                .andExpect(header().doesNotExist("Set-Cookie")).andReturn();
+        assertThat(autenticada.getRequest().getSession(false)).isNull();
+        mvc.perform(get("/api/v1/auth/me")).andExpect(status().isUnauthorized())
+                .andExpect(header().string("WWW-Authenticate", "Bearer"))
+                .andExpect(jsonPath("$.code").value("NAO_AUTENTICADO"))
+                .andExpect(jsonPath("$.properties").doesNotExist());
+        verify(usuarios, times(1)).me(any());
+    }
+
+    static Stream<Arguments> tiposJsonIncompativeis() {
+        String id = "00000000-0000-0000-0000-000000000001";
+        var casos = new ArrayList<Arguments>();
+        for (String valor : List.of("0", "1", "1.0", "\"0\"", "\"1\"", "\"\"", "true")) {
+            casos.add(Arguments.of("POST", "/api/v1/usuarios",
+                    "{\"nome\":\"Sintético\",\"email\":\"teste@example.invalid\",\"senha\":\"senha-sintetica-longa\",\"perfil\":" + valor + "}"));
+            casos.add(Arguments.of("PATCH", "/api/v1/usuarios/" + id, "{\"perfil\":" + valor + "}"));
+            casos.add(Arguments.of("POST", "/api/v1/clientes", "{\"nome\":\"Sintético\",\"tipo\":" + valor + "}"));
+            casos.add(Arguments.of("PATCH", "/api/v1/clientes/" + id, "{\"version\":0,\"tipo\":" + valor + "}"));
+            casos.add(Arguments.of("POST", "/api/v1/vendas", "{\"canal\":" + valor
+                    + ",\"itens\":[{\"produtoId\":\"" + id + "\",\"quantidade\":1}]}"));
+            casos.add(Arguments.of("POST", "/api/v1/estoque/ajustes", "{\"loteId\":\"" + id
+                    + "\",\"deltaQuantidade\":-1,\"motivo\":\"Sintético\",\"tipo\":" + valor + "}"));
+            casos.add(Arguments.of("POST", "/api/v1/vendas/" + id + "/pagamentos", "{\"valor\":1.25,\"forma\":" + valor + "}"));
+            casos.add(Arguments.of("POST", "/api/v1/vendas", "{\"canal\":\"VENDA_DIRETA\",\"itens\":[{\"produtoId\":\"" + id
+                    + "\",\"quantidade\":1}],\"pagamentoInicial\":{\"valor\":1.25,\"forma\":" + valor + "}}"));
+        }
+        for (String valor : List.of("0", "1", "1.5", "\"true\"", "\"false\"", "\"1\"", "\"\"", "\" \"")) {
+            casos.add(Arguments.of("POST", "/api/v1/produtos", "{\"sku\":\"SINTETICO\",\"nome\":\"Sintético\",\"precoVenda\":1.25,\"perecivel\":" + valor + "}"));
+            casos.add(Arguments.of("PATCH", "/api/v1/produtos/" + id, "{\"perecivel\":" + valor + "}"));
+            for (String rota : List.of("/api/v1/produtos/", "/api/v1/clientes/", "/api/v1/usuarios/")) {
+                String versao = rota.contains("clientes") ? "\"version\":0," : "";
+                casos.add(Arguments.of("PATCH", rota + id, "{" + versao + "\"ativo\":" + valor + "}"));
+            }
+        }
+        for (String valor : List.of("\"1\"", "\"\"", "true")) {
+            casos.add(Arguments.of("POST", "/api/v1/vendas", "{\"canal\":\"VENDA_DIRETA\",\"itens\":[{\"produtoId\":\"" + id
+                    + "\",\"quantidade\":" + valor + "}]}"));
+            casos.add(Arguments.of("POST", "/api/v1/estoque/entradas", "{\"produtoId\":\"" + id
+                    + "\",\"codigoLote\":\"SINTETICO\",\"custoUnitario\":1.25,\"quantidade\":" + valor + "}"));
+            casos.add(Arguments.of("POST", "/api/v1/estoque/ajustes", "{\"loteId\":\"" + id
+                    + "\",\"tipo\":\"AJUSTE\",\"motivo\":\"Sintético\",\"deltaQuantidade\":" + valor + "}"));
+            casos.add(Arguments.of("POST", "/api/v1/produtos", "{\"sku\":\"SINTETICO\",\"nome\":\"Sintético\",\"precoVenda\":1.25,\"perecivel\":false,\"pesoGramas\":" + valor + "}"));
+            casos.add(Arguments.of("PATCH", "/api/v1/produtos/" + id, "{\"pesoGramas\":" + valor + "}"));
+            casos.add(Arguments.of("PATCH", "/api/v1/clientes/" + id, "{\"version\":" + valor + "}"));
+        }
+        for (String valor : List.of("\"1.25\"", "\"\"", "true")) {
+            casos.add(Arguments.of("POST", "/api/v1/produtos", "{\"sku\":\"SINTETICO\",\"nome\":\"Sintético\",\"perecivel\":false,\"precoVenda\":" + valor + "}"));
+            casos.add(Arguments.of("PATCH", "/api/v1/produtos/" + id, "{\"precoVenda\":" + valor + "}"));
+            casos.add(Arguments.of("POST", "/api/v1/estoque/entradas", "{\"produtoId\":\"" + id
+                    + "\",\"codigoLote\":\"SINTETICO\",\"quantidade\":1,\"custoUnitario\":" + valor + "}"));
+            casos.add(Arguments.of("POST", "/api/v1/vendas", "{\"canal\":\"VENDA_DIRETA\",\"itens\":[{\"produtoId\":\"" + id
+                    + "\",\"quantidade\":1,\"valorUnitario\":" + valor + "}]}"));
+            casos.add(Arguments.of("POST", "/api/v1/vendas/" + id + "/pagamentos", "{\"forma\":\"PIX\",\"valor\":" + valor + "}"));
+            casos.add(Arguments.of("POST", "/api/v1/vendas", "{\"canal\":\"VENDA_DIRETA\",\"itens\":[{\"produtoId\":\"" + id
+                    + "\",\"quantidade\":1}],\"pagamentoInicial\":{\"forma\":\"PIX\",\"valor\":" + valor + "}}"));
+        }
+        for (String valor : List.of("1", "1.25", "true")) {
+            casos.add(Arguments.of("POST", "/api/v1/produtos", "{\"sku\":" + valor
+                    + ",\"nome\":\"Sintético\",\"precoVenda\":1.25,\"perecivel\":false}"));
+            casos.add(Arguments.of("PATCH", "/api/v1/clientes/" + id, "{\"version\":0,\"documento\":" + valor + "}"));
+            casos.add(Arguments.of("POST", "/api/v1/auth/login", "{\"email\":\"teste@example.invalid\",\"senha\":" + valor + "}"));
+            casos.add(Arguments.of("POST", "/api/v1/vendas/" + id + "/cancelamento", "{\"motivo\":" + valor + "}"));
+        }
+        for (String valor : List.of("1", "true", "\"\"")) {
+            casos.add(Arguments.of("POST", "/api/v1/vendas", "{\"clienteId\":" + valor
+                    + ",\"canal\":\"VENDA_DIRETA\",\"itens\":[{\"produtoId\":\"" + id + "\",\"quantidade\":1}]}"));
+            casos.add(Arguments.of("POST", "/api/v1/estoque/entradas", "{\"produtoId\":\"" + id
+                    + "\",\"codigoLote\":\"SINTETICO\",\"quantidade\":1,\"custoUnitario\":1.25,\"validade\":" + valor + "}"));
+        }
+        return casos.stream();
+    }
+
+    @ParameterizedTest
+    @MethodSource("tiposJsonIncompativeis")
+    void rejeitaTiposIncompativeisAntesDoServico(String metodo, String rota, String corpo) throws Exception {
+        mvc.perform(request(HttpMethod.valueOf(metodo), rota).header("Authorization", "Bearer " + token(Perfil.ADMIN))
+                .header("Idempotency-Key", "tipos-json").contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("REQUISICAO_INVALIDA"));
+        verifyNoInteractions(auth, produtos, clientes, estoque, vendas, dashboard);
+        verify(usuarios, never()).criar(any(), any());
+        verify(usuarios, never()).editar(any(), any(), any());
+    }
+
+    @Test
+    void patchPreservaNulosOmissoesBooleanosETextoVazioValidos() throws Exception {
+        var resposta = new ClienteDto.View(id, "Cliente sintético", "", null, TipoCliente.OUTRO, false, 1);
+        when(clientes.editar(any(), eq(id), any())).thenReturn(resposta);
+        mvc.perform(patch("/api/v1/clientes/" + id).header("Authorization", "Bearer " + token(Perfil.VENDEDOR))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":0,\"ativo\":false,\"documento\":\"\",\"telefone\":null,\"tipo\":null}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.ativo").value(false))
+                .andExpect(jsonPath("$.documento").value("")).andExpect(jsonPath("$.version").value(1));
+        verify(clientes).editar(any(), eq(id), argThat(d -> d.version() == 0 && Boolean.FALSE.equals(d.ativo())
+                && "".equals(d.documento()) && d.nome() == null && d.telefone() == null && d.tipo() == null));
+    }
+}

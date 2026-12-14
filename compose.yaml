@@ -1,0 +1,26 @@
+name: bwserp
+
+services:
+  postgres:
+    image: postgres:17
+    container_name: bwserp-postgres
+    environment:
+      POSTGRES_DB: bwserp
+      POSTGRES_USER: ${BWSERP_DB_USERNAME:?Set BWSERP_DB_USERNAME in .env}
+      POSTGRES_PASSWORD: ${BWSERP_DB_PASSWORD:?Set BWSERP_DB_PASSWORD in .env}
+      TZ: UTC
+    command: ["postgres", "-c", "timezone=UTC"]
+    ports:
+      - "127.0.0.1:${BWSERP_DB_PORT:?Set BWSERP_DB_PORT in .env}:5432"
+    volumes:
+      - bwserp-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d bwserp"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+volumes:
+  bwserp-postgres-data:
+    name: bwserp-postgres-data
