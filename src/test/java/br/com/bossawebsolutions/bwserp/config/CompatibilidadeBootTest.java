@@ -71,7 +71,7 @@ class CompatibilidadeBootTest {
                     LocalDate.of(2026, 12, 1), LocalDate.of(2027, 1, 1), new BigDecimal("1.20"), 10);
             var recebidoEm = Instant.parse("2026-12-07T12:00:00.123456Z");
             var pagamento = new PagamentoDto.View(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-                    new BigDecimal("12.30"), Forma.PIX, recebidoEm, StatusPagamento.RECEBIDO, null, null, null);
+                    new BigDecimal("12.30"), Forma.PIX, recebidoEm, StatusPagamento.RECEBIDO, null, null, null, null, null);
             String corpoEntrada = json.writeValueAsString(entrada);
             String corpoPagamento = json.writeValueAsString(pagamento);
             assertThat(json.readTree(corpoEntrada).path("fabricacao").asString()).isEqualTo("2026-12-01");

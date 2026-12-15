@@ -56,11 +56,12 @@ public class UsuarioService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public void bloquearOperador(Operador op) {
+    public String bloquearOperador(Operador op) {
         var u = repo.bloquear(op.id(), op.empresaId()).orElseThrow(RegraException::ausente);
         if (!u.isAtivo() || u.getPerfil() != op.perfil()) {
             throw RegraException.proibido();
         }
+        return u.getNome();
     }
 
     public UsuariosDto.UsuarioView me(Operador op) {

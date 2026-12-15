@@ -5,6 +5,7 @@ import br.com.bossawebsolutions.bwserp.application.dto.EstoqueDto.Alocacao;
 import br.com.bossawebsolutions.bwserp.application.dto.EstoqueDto.Devolucao;
 import br.com.bossawebsolutions.bwserp.application.dto.EstoqueDto.Entrada;
 import br.com.bossawebsolutions.bwserp.application.dto.EstoqueDto.LoteView;
+import br.com.bossawebsolutions.bwserp.application.dto.EstoqueDto.MovimentoRegistrado;
 import br.com.bossawebsolutions.bwserp.application.dto.EstoqueDto.MovimentoView;
 import br.com.bossawebsolutions.bwserp.application.dto.EstoqueDto.Pedido;
 import br.com.bossawebsolutions.bwserp.application.dto.EstoqueDto.Saldo;
@@ -65,14 +66,25 @@ public class EstoqueService {
                 l.getCustoUnitario(), l.getSaldoAtual(), l.getVersion());
     }
 
-    private void mover(Lote lote, int delta, Movimento tipo, String motivo, UUID item, Operador op) {
+    private MovEstoque mover(Lote lote, int delta, Movimento tipo, String motivo, UUID item, Operador op,
+            String nomeOperador) {
         lote.movimentar(delta, op.id());
-        var m = new MovEstoque(lote, item, op.id(), tipo, delta, motivo, clock.instant());
+        var m = new MovEstoque(lote, item, op.id(), tipo, delta, motivo, clock.instant(), nomeOperador);
         movimentos.save(m);
+        return m;
     }
 
     @Transactional
     public LoteView entrada(Operador op, Entrada d) {
+        return view(registrarEntrada(op, d, null).getLote());
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public MovimentoRegistrado entradaManual(Operador op, Entrada d, String nomeOperador) {
+        return resultadoManual(registrarEntrada(op, d, nomeOperador));
+    }
+
+    private MovEstoque registrarEntrada(Operador op, Entrada d, String nomeOperador) {
         op.exigirAdmin();
         var p = produtos.bloquear(op, d.produtoId());
         if (!p.isAtivo()) {
@@ -98,12 +110,20 @@ public class EstoqueService {
                 || !Objects.equals(lote.getFabricacao(), d.fabricacao())) {
             throw RegraException.conflito("LOTE_DIVERGENTE", "Custo ou datas divergentes exigem novo código de lote.");
         }
-        mover(lote, d.quantidade(), Movimento.ENTRADA, null, null, op);
-        return view(lote);
+        return mover(lote, d.quantidade(), Movimento.ENTRADA, null, null, op, nomeOperador);
     }
 
     @Transactional
     public LoteView ajustar(Operador op, Ajuste d) {
+        return view(registrarAjuste(op, d, null).getLote());
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public MovimentoRegistrado ajusteManual(Operador op, Ajuste d, String nomeOperador) {
+        return resultadoManual(registrarAjuste(op, d, nomeOperador));
+    }
+
+    private MovEstoque registrarAjuste(Operador op, Ajuste d, String nomeOperador) {
         op.exigirAdmin();
         boolean tipoPermitido = d.tipo() == Movimento.AJUSTE || d.tipo() == Movimento.PERDA;
         boolean perdaInvalida = d.tipo() == Movimento.PERDA && d.deltaQuantidade() >= 0;
@@ -114,8 +134,12 @@ public class EstoqueService {
         var produtoId = lotes.produtoId(d.loteId(), op.empresaId()).orElseThrow(RegraException::ausente);
         produtos.bloquear(op, produtoId);
         var l = lotes.bloquear(d.loteId(), op.empresaId()).orElseThrow(RegraException::ausente);
-        mover(l, d.deltaQuantidade(), d.tipo(), d.motivo().strip(), null, op);
-        return view(l);
+        return mover(l, d.deltaQuantidade(), d.tipo(), d.motivo().strip(), null, op, nomeOperador);
+    }
+
+    private MovimentoRegistrado resultadoManual(MovEstoque movimento) {
+        movimentos.flush();
+        return new MovimentoRegistrado(view(movimento), view(movimento.getLote()));
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -127,6 +151,11 @@ public class EstoqueService {
             if (!p.isAtivo()) {
                 throw RegraException.conflito("PRODUTO_INATIVO", "Produto inativo.");
             }
+            var esperado = Valores.dinheiro(pedidos.get(id).precoEsperado(), false);
+            if (esperado.compareTo(p.getPrecoVenda()) != 0) {
+                throw RegraException.conflito("PRECO_DIVERGENTE",
+                        "O preço vigente de um produto mudou. Revise os preços e confirme outra intenção.");
+            }
             produtosBloqueados.put(id, p);
         }
         var plano = new ArrayList<Alocacao>();
@@ -136,8 +165,7 @@ public class EstoqueService {
             if (pedido.quantidade() <= 0) {
                 throw RegraException.validacao("QUANTIDADE_INVALIDA", "Quantidade deve ser positiva.");
             }
-            var preco = Valores.dinheiro(pedido.valorUnitario() == null ? produtosBloqueados.get(id)
-                    .getPrecoVenda() : pedido.valorUnitario(), false);
+            var preco = produtosBloqueados.get(id).getPrecoVenda();
             // O SQL bloqueia por ID; FEFO é aplicado somente após os locks.
             var disponiveis = new ArrayList<>(lotes.bloquearProduto(id, op.empresaId()));
             disponiveis.sort(Comparator.comparing((Lote l) -> l.getValidade(),
@@ -166,6 +194,11 @@ public class EstoqueService {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void baixar(Operador op, List<Alocacao> plano) {
+        baixar(op, plano, null);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void baixar(Operador op, List<Alocacao> plano, String nomeOperador) {
         var bloqueados = new HashMap<UUID, Lote>();
         plano.stream().map(Alocacao::loteId).distinct().sorted().forEach(id -> bloqueados.put(id,
                 lotes.bloquear(id, op.empresaId()).orElseThrow(RegraException::ausente)));
@@ -174,12 +207,17 @@ public class EstoqueService {
             if (!l.vendavel(hoje())) {
                 throw RegraException.conflito("LOTE_INDISPONIVEL", "Lote não vendável.");
             }
-            mover(l, -a.quantidade(), Movimento.SAIDA, null, a.itemId(), op);
+            mover(l, -a.quantidade(), Movimento.SAIDA, null, a.itemId(), op, nomeOperador);
         }
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void devolver(Operador op, List<Devolucao> itens, String motivo) {
+        devolver(op, itens, motivo, null);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void devolver(Operador op, List<Devolucao> itens, String motivo, String nomeOperador) {
         op.exigirAdmin();
         var refs = new HashMap<UUID, UUID>();
         for (var i : itens) {
@@ -190,7 +228,7 @@ public class EstoqueService {
         refs.keySet().stream().sorted().forEach(id -> bloqueados.put(id,
                 lotes.bloquear(id, op.empresaId()).orElseThrow(RegraException::ausente)));
         for (var i : itens) {
-            mover(bloqueados.get(i.loteId()), i.quantidade(), Movimento.DEVOLUCAO, motivo, i.itemId(), op);
+            mover(bloqueados.get(i.loteId()), i.quantidade(), Movimento.DEVOLUCAO, motivo, i.itemId(), op, nomeOperador);
         }
     }
 
@@ -229,9 +267,12 @@ public class EstoqueService {
         if (fim != null) {
             s = s.and((r, q, cb) -> cb.lessThanOrEqualTo(r.get("createdAt"), fim));
         }
-        return Pagina.de(movimentos.findAll(s, Pagina.pedido(page, size)).map(m -> new MovimentoView(m.getId(),
-                m.getLote().getId(), m.getItemVendaId(), m.getUsuarioId(), m.getTipo(), m.getDeltaQuantidade(),
-                m.getMotivo(), m.getCreatedAt())));
+        return Pagina.de(movimentos.findAll(s, Pagina.pedido(page, size)).map(EstoqueService::view));
+    }
+
+    private static MovimentoView view(MovEstoque m) {
+        return new MovimentoView(m.getId(), m.getLote().getId(), m.getItemVendaId(), m.getUsuarioId(), m.getTipo(),
+                m.getDeltaQuantidade(), m.getMotivo(), m.getCreatedAt(), m.getUsuarioNomeNoEvento());
     }
 
     private static Saldo saldo(SaldoProjection p) {

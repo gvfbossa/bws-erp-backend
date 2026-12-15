@@ -1,12 +1,14 @@
 package br.com.bossawebsolutions.bwserp.web.controller;
 
 import br.com.bossawebsolutions.bwserp.application.dto.PagamentoDto;
+import br.com.bossawebsolutions.bwserp.application.dto.OperacaoDto;
 import br.com.bossawebsolutions.bwserp.application.dto.Pagina;
 import br.com.bossawebsolutions.bwserp.application.dto.VendaDto.Criar;
 import br.com.bossawebsolutions.bwserp.application.dto.VendaDto.Lista;
 import br.com.bossawebsolutions.bwserp.application.dto.VendaDto.Motivo;
 import br.com.bossawebsolutions.bwserp.application.dto.VendaDto.View;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
+import br.com.bossawebsolutions.bwserp.application.service.OperacaoService;
 import br.com.bossawebsolutions.bwserp.application.service.VendaService;
 import br.com.bossawebsolutions.bwserp.domain.enums.Canal;
 import br.com.bossawebsolutions.bwserp.domain.enums.StatusVenda;
@@ -35,19 +37,23 @@ public class VendaController {
 
     private final VendaService service;
 
-    public VendaController(VendaService service) {
+    private final OperacaoService operacoes;
+
+    public VendaController(VendaService service, OperacaoService operacoes) {
         this.service = service;
+        this.operacoes = operacoes;
     }
 
     @Operation(summary = "Confirmar venda",
-            description = "Idempotência por empresa, operador e chave; primeira criação retorna 201, repetição retorna 200; conteúdo divergente retorna 409. Total calculado no servidor.")
+            description = "Idempotência por empresa, operador e chave; primeira criação retorna 201, repetição retorna 200; conteúdo divergente retorna 409. Preço esperado obrigatório e total calculado no servidor. Divergência de preço retorna 409 PRECO_DIVERGENTE.")
     @ApiResponses({ @ApiResponse(responseCode = "201", description = "Venda criada",
             content = @Content(schema = @Schema(implementation = View.class))), @ApiResponse(responseCode = "200",
-            description = "Venda original", content = @Content(schema = @Schema(implementation = View.class))) })
+            description = "Venda original", content = @Content(schema = @Schema(implementation = View.class))),
+            @ApiResponse(responseCode = "409", description = "PRECO_DIVERGENTE, chave reutilizada ou conflito comercial") })
     @PostMapping
     public ResponseEntity<View> criar(@AuthenticationPrincipal Operador op,
             @RequestHeader("Idempotency-Key") String key, @Valid @RequestBody Criar d) {
-        var r = service.criar(op, key, d);
+        var r = operacoes.executar(op, key, new OperacaoDto.Confirmar(d), View.class);
         return ResponseEntity.status(r.repetido() ? 200 : 201).body(r.valor());
     }
 
@@ -64,9 +70,11 @@ public class VendaController {
         return service.consultar(op, id);
     }
 
+    @ApiResponse(responseCode = "409", description = "Conflito comercial ou chave reutilizada")
     @PostMapping("/{id}/cancelamento")
-    public View cancelar(@AuthenticationPrincipal Operador op, @PathVariable UUID id, @Valid @RequestBody Motivo d) {
-        return service.cancelar(op, id, d.motivo());
+    public View cancelar(@AuthenticationPrincipal Operador op, @PathVariable UUID id,
+            @RequestHeader("Idempotency-Key") String key, @Valid @RequestBody Motivo d) {
+        return operacoes.executar(op, key, new OperacaoDto.Cancelar(id, d), View.class).valor();
     }
 
     @Operation(summary = "Registrar recebimento manual",
@@ -78,13 +86,14 @@ public class VendaController {
     @PostMapping("/{id}/pagamentos")
     public ResponseEntity<PagamentoDto.View> receber(@AuthenticationPrincipal Operador op, @PathVariable UUID id,
             @RequestHeader("Idempotency-Key") String key, @Valid @RequestBody PagamentoDto.Criar d) {
-        var r = service.receber(op, id, key, d);
+        var r = operacoes.executar(op, key, new OperacaoDto.Receber(id, d), PagamentoDto.View.class);
         return ResponseEntity.status(r.repetido() ? 200 : 201).body(r.valor());
     }
 
     @PostMapping("/{id}/pagamentos/{pagamentoId}/estorno")
     public PagamentoDto.View estornar(@AuthenticationPrincipal Operador op, @PathVariable UUID id,
-            @PathVariable UUID pagamentoId, @Valid @RequestBody Motivo d) {
-        return service.estornar(op, id, pagamentoId, d.motivo());
+            @PathVariable UUID pagamentoId, @RequestHeader("Idempotency-Key") String key, @Valid @RequestBody Motivo d) {
+        return operacoes.executar(op, key, new OperacaoDto.Estornar(id, pagamentoId, d), PagamentoDto.View.class)
+                .valor();
     }
 }

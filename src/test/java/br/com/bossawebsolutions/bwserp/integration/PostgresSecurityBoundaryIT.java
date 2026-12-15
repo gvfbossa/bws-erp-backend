@@ -188,7 +188,7 @@ class PostgresSecurityBoundaryIT extends PostgresIntegrationTestSupport {
         lotesCriados.add(lote);
         UUID venda = vendas.criar(new Operador(seller.id(), ID_INICIAL, Perfil.VENDEDOR), "security-" + UUID.randomUUID(),
                 new VendaDto.Criar(cliente, Canal.VENDA_DIRETA,
-                        List.of(new VendaDto.Item(produto.id(), 1, null)), null)).valor().id();
+                        List.of(new VendaDto.Item(produto.id(), 1, new BigDecimal("10.00"))), null)).valor().id();
         vendasCriadas.add(venda);
         String otherSellerToken = login(seller.email(), "Senha-sintetica-456");
         var other = usuarioService.criar(admin, new UsuariosDto.Criar("Outro vendedor sintético",

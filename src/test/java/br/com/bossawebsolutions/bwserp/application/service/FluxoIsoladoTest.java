@@ -114,7 +114,7 @@ class FluxoIsoladoTest {
         when(tm.getTransaction(any())).thenAnswer(i -> new SimpleTransactionStatus());
         var vendas = new VendaService(vendaRepo, usuarios, clientes, estoque, financeiro, clock, tm);
         var d = new VendaDto.Criar(cliente.getId(), Canal.VENDA_DIRETA, List.of(new VendaDto.Item(produto.getId(), 20,
-                null)), new PagamentoDto.Criar(Forma.PIX, new BigDecimal("50.00")));
+                produto.getPrecoVenda())), new PagamentoDto.Criar(Forma.PIX, new BigDecimal("50.00")));
         var view = vendas.criar(vendedor, "venda-sintetica", d).valor();
         assertThat(view.valorTotal()).isEqualByComparingTo("120.00");
         assertThat(view.financeiro().saldoAReceber()).isEqualByComparingTo("70.00");

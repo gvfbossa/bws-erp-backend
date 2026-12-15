@@ -12,16 +12,18 @@ Base /api/v1. JSON camelCase, UUID, datas ISO-8601, dinheiro decimal com duas ca
 | GET/POST /clientes | listar/criar; nome,documento,telefone,tipo |
 | GET/PATCH /clientes/{id} | consultar/editar/inativar |
 | GET /estoque/lotes | filtro produto, validade, saldo |
-| POST /estoque/entradas | produtoId,codigoLote,fabricacao,validade,custoUnitario,quantidade |
-| POST /estoque/ajustes | loteId,deltaQuantidade,motivo,tipo AJUSTE/PERDA |
+| POST /estoque/entradas | `Idempotency-Key`, produtoId,codigoLote,fabricacao,validade,custoUnitario,quantidade |
+| POST /estoque/ajustes | `Idempotency-Key`, loteId,deltaQuantidade,motivo,tipo AJUSTE/PERDA |
 | GET /estoque/movimentacoes | filtros lote e período |
 | GET /estoque/saldos | saldo físico e vendável por produto |
-| POST /vendas | Idempotency-Key obrigatório; clienteId,canal,itens[{produtoId,quantidade,valorUnitario}],pagamentoInicial opcional {forma,valor} |
+| POST /vendas | Idempotency-Key obrigatório; clienteId,canal,itens[{produtoId,quantidade,precoEsperado}],pagamentoInicial opcional {forma,valor} |
 | GET /vendas | filtros período,canal,status,cliente |
 | GET /vendas/{id} | itens por lote, totais, pagamentos e status financeiro |
-| POST /vendas/{id}/cancelamento | motivo; admin |
+| POST /vendas/{id}/cancelamento | `Idempotency-Key` e motivo, acesso ADMIN |
 | POST /vendas/{id}/pagamentos | Idempotency-Key obrigatório; forma,valor |
-| POST /vendas/{id}/pagamentos/{pagamentoId}/estorno | motivo; admin |
+| POST /vendas/{id}/pagamentos/{pagamentoId}/estorno | `Idempotency-Key` e motivo, acesso ADMIN |
+| GET/POST /operacoes | listar intenções próprias ou preparar uma intenção |
+| GET /operacoes/{id} | consultar intenção e resultado próprios |
 | GET /dashboard | inicio,fim; indicadores conforme regras e perfil |
 
 Criações 201, repetição idempotente 200, consultas/alterações 200. Não expor senha_hash. Listagens vendedor respeitam propriedade; estoque consultável por vendedor, alterações admin. Documentar contratos concretos gerados e alinhar frontend a eles. Bootstrap local da empresa inicial por variáveis explícitas. Configuração obrigatória ausente impede o startup com mensagem segura.
@@ -193,3 +195,65 @@ Falta de permissão por perfil ou propriedade dentro da própria empresa mantém
 403. SKU é único por empresa. Email duplicado mantém 409 global. Idempotência
 de venda usa empresa, operador e chave. Recebimento usa empresa, venda,
 operador e chave. Chaves e hashes legados mantêm os mesmos valores.
+
+## Fase 04 — Bloco 04.3A — recuperação comercial
+
+A API usa a empresa e o usuário do Bearer. A chave obrigatória aceita de 1 a
+100 caracteres em `[A-Za-z0-9._:-]`. Seu escopo inclui empresa, usuário e o
+tipo de operação. Recebimento e cancelamento incluem a venda. Estorno inclui a
+venda e o pagamento. Entrada, ajuste e perda compartilham o escopo ESTOQUE.
+
+1. `POST /operacoes` com a chave no header e um corpo da tabela abaixo prepara
+   a intenção e retorna sua referência (200), inclusive em repetição idêntica.
+2. Execute a rota comercial com a mesma chave e o corpo `dados`. Os POSTs
+   comerciais também registram a preparação quando chamados diretamente.
+3. Após autenticação, `GET /operacoes?chave=…&page=0&size=20` localiza as
+   referências do próprio operador. A chave é um filtro opcional. Cada
+   referência contém `id`, `chave`, `escopo`, alvos quando aplicáveis,
+   `criadaEm` e `concluidaEm`.
+4. `GET /operacoes/{id}` retorna `operacao`, `versaoConteudo`, `intencao` e
+   `resultado`. Com conclusão pendente, `concluidaEm` e `resultado` são
+   nulos. Se a tentativa anterior estiver em voo ou seu resultado for
+   desconhecido, repita a mesma intenção com a mesma chave. A consulta
+   é somente leitura. Para conhecer o estado comercial atual, consulte
+   a venda ou estoque pelos endpoints regulares.
+
+| `tipo` na preparação | Outros campos além de `dados` | Rota comercial relativa a `/api/v1` |
+|---|---|---|
+| `VENDA` | | `POST /vendas` |
+| `RECEBIMENTO` | `vendaId` | `POST /vendas/{id}/pagamentos` |
+| `CANCELAMENTO` | `vendaId` | `POST /vendas/{id}/cancelamento` |
+| `ESTORNO` | `vendaId`, `pagamentoId` | `POST /vendas/{id}/pagamentos/{pagamentoId}/estorno` |
+| `ENTRADA` | | `POST /estoque/entradas` |
+| `AJUSTE` | | `POST /estoque/ajustes`, com `dados.tipo` igual a `AJUSTE` ou `PERDA` |
+
+Exemplo de preparação de recebimento:
+
+```json
+{
+  "tipo": "RECEBIMENTO",
+  "vendaId": "00000000-0000-4000-8000-000000000002",
+  "dados": {"forma": "PIX", "valor": 50.25}
+}
+```
+
+- Mesmo escopo e chave com conteúdo diferente retornam `409 CHAVE_REUTILIZADA`.
+  Vendas, recebimentos e estoque retornam 201 na criação e 200 na repetição.
+  Cancelamento e estorno retornam 200 e preservam o primeiro ato, mesmo se uma
+  nova chave solicitar uma transição já concluída. A recuperação de dados
+  legados de venda e recebimento continua disponível por repetição do POST
+  compatível. Apenas intenções registradas aparecem na listagem.
+- As escritas de estoque retornam `movimento` (com ID, tipo, delta e lote) e
+  `loteAposOperacao` (snapshot após a escrita). O replay conserva ambos mesmo
+  após mudanças de saldo.
+- Para confirmar a venda, cada item exige `precoEsperado`, decimal positivo
+  com até duas casas. O campo de entrada `valorUnitario` foi removido. O
+  servidor calcula o total e retorna `409 PRECO_DIVERGENTE` quando a
+  expectativa difere do preço vigente sob lock. Revise o preço e confirme
+  conteúdo alterado com outra chave após receber a rejeição. Replays
+  concluídos devolvem o resultado gravado mesmo após alterações de catálogo.
+- Venda, recebimento e movimentação exibem `usuarioNomeNoEvento` com
+  `usuarioId`. Cancelamento acrescenta `canceladaPorNomeNoEvento` e estorno
+  acrescenta `estornadoPorNomeNoEvento`. Nome nulo indica ausência de
+  snapshot histórico. Administração continua condicionada à autorização
+  vigente, e o acesso a intenções pertence ao próprio operador.

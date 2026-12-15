@@ -66,7 +66,7 @@ class PostgresBootstrapIT extends PostgresIntegrationTestSupport {
     @Test
     void flywayHibernateEModeloFisicoEstaoAplicadosNoPostgresql() {
         assertThat(jdbcTemplate.queryForObject(
-                "select count(*) from flyway_schema_history where version = '3' and success", Integer.class))
+                "select count(*) from flyway_schema_history where version = '4' and success", Integer.class))
                 .isEqualTo(1);
         assertThat(jdbcTemplate.queryForObject("select count(*) from information_schema.tables "
                 + "where table_schema = current_schema() and table_type = 'BASE TABLE' and table_name in "
@@ -95,10 +95,10 @@ class PostgresBootstrapIT extends PostgresIntegrationTestSupport {
         assertThat(jdbcTemplate.queryForObject("select count(*) from pg_constraint where "
                 + BUSINESS_CONSTRAINTS + " and contype = 'p'", Integer.class)).isEqualTo(8);
         assertThat(jdbcTemplate.queryForObject("select count(*) from pg_constraint where "
-                + BUSINESS_CONSTRAINTS + " and contype = 'u'", Integer.class)).isEqualTo(12);
+                + BUSINESS_CONSTRAINTS + " and contype = 'u'", Integer.class)).isEqualTo(14);
         assertThat(jdbcTemplate.queryForObject("select count(*) from pg_constraint where "
                 + BUSINESS_CONSTRAINTS + " and contype = 'c'",
-                Integer.class)).isEqualTo(35);
+                Integer.class)).isEqualTo(37);
         assertThat(jdbcTemplate.queryForObject("select count(*) from pg_constraint where "
                 + BUSINESS_CONSTRAINTS + " and contype = 'f' and confdeltype <> 'r'",
                 Integer.class)).isZero();

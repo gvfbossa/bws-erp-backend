@@ -220,3 +220,14 @@ V1 e V2 são preservadas. A V3 vincula os registros legados à empresa
 Preserva IDs, auditoria original, versões, valores, saldos, hashes e sessões.
 Em banco vazio, o bootstrap cria a empresa reservada com o nome configurado.
 A migração é transacional e valida as novas FKs no PostgreSQL.
+
+## Fase 04 — Bloco 04.3A — V4 de operações comerciais
+
+`operacao_comercial` registra empresa, usuário, tipo, alvos aplicáveis, chave,
+hash, intenção versionada e snapshot de conclusão. A unicidade com
+`NULLS NOT DISTINCT` contempla operações sem alvo e inclui a empresa e o
+usuário. FKs compostas garantem integridade no escopo da empresa. Uma conclusão
+de estoque tem vínculo único com o movimento original do mesmo operador e
+empresa. Os nomes do operador no momento do evento são gravados em venda,
+pagamento e movimento, inclusive para cancelamentos e estornos. Os novos
+campos nominais ficam nulos nos registros anteriores à V4.

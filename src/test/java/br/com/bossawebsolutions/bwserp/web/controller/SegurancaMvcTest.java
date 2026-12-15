@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import br.com.bossawebsolutions.bwserp.application.dto.ClienteDto;
 import br.com.bossawebsolutions.bwserp.application.dto.EstoqueDto;
+import br.com.bossawebsolutions.bwserp.application.dto.OperacaoDto;
 import br.com.bossawebsolutions.bwserp.application.dto.PagamentoDto;
 import br.com.bossawebsolutions.bwserp.application.dto.Pagina;
 import br.com.bossawebsolutions.bwserp.application.dto.ProdutoDto;
@@ -22,6 +23,7 @@ import br.com.bossawebsolutions.bwserp.application.service.AuthService;
 import br.com.bossawebsolutions.bwserp.application.service.ClienteService;
 import br.com.bossawebsolutions.bwserp.application.service.DashboardService;
 import br.com.bossawebsolutions.bwserp.application.service.EstoqueService;
+import br.com.bossawebsolutions.bwserp.application.service.OperacaoService;
 import br.com.bossawebsolutions.bwserp.application.service.ProdutoService;
 import br.com.bossawebsolutions.bwserp.application.service.UsuarioService;
 import br.com.bossawebsolutions.bwserp.application.service.VendaService;
@@ -84,7 +86,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @WebMvcTest(controllers = { AuthController.class, UsuariosController.class, ProdutoController.class,
-        ClienteController.class, EstoqueController.class, VendaController.class, DashboardController.class })
+        ClienteController.class, EstoqueController.class, VendaController.class, DashboardController.class, OperacaoController.class })
 @Import({ AuthCookieFilter.class, SegurancaConfig.class, LoginLimiter.class, Erros.class, ErrosSeguranca.class, OpenApiConfig.class,
         JsonConfig.class })
 @ImportAutoConfiguration({ SpringDocConfiguration.class, SpringDocWebMvcConfiguration.class,
@@ -93,7 +95,7 @@ import tools.jackson.databind.json.JsonMapper;
 @TestPropertySource(properties = { "bwserp.jwt-secret=QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU2Nzg=",
         "bwserp.cors-origins=http://localhost:4200" })
 @MockitoBean(types = { UsuarioService.class, AuthService.class, ProdutoService.class, ClienteService.class,
-        EstoqueService.class, VendaService.class, DashboardService.class })
+        EstoqueService.class, VendaService.class, DashboardService.class, OperacaoService.class })
 class SegurancaMvcTest {
 
     private final AuthCookieFilter cookies;
@@ -118,10 +120,12 @@ class SegurancaMvcTest {
 
     private final DashboardService dashboard;
 
+    private final OperacaoService operacoes;
+
     @Autowired
     SegurancaMvcTest(JsonMapper json, MockMvc mvc, JwtEncoder encoder, UsuarioService usuarios, AuthService auth,
             ProdutoService produtos, ClienteService clientes, EstoqueService estoque, VendaService vendas,
-            DashboardService dashboard, AuthCookieFilter cookies) {
+            DashboardService dashboard, AuthCookieFilter cookies, OperacaoService operacoes) {
         this.cookies = cookies;
         this.json = json;
         this.mvc = mvc;
@@ -133,6 +137,7 @@ class SegurancaMvcTest {
         this.estoque = estoque;
         this.vendas = vendas;
         this.dashboard = dashboard;
+        this.operacoes = operacoes;
     }
 
     UUID id = UUID.randomUUID();
@@ -182,7 +187,7 @@ class SegurancaMvcTest {
         String json = result.getResponse().getContentAsString();
         var api = this.json.readTree(json);
         Map<String, List<String>> obrigatorios = Map.ofEntries(Map.entry("VendaItem", List.of("produtoId",
-                "quantidade")), Map.entry("VendaCriar", List.of("canal", "itens")), Map.entry("EstoqueEntrada",
+                "quantidade", "precoEsperado")), Map.entry("VendaCriar", List.of("canal", "itens")), Map.entry("EstoqueEntrada",
                 List.of("produtoId", "codigoLote", "custoUnitario", "quantidade")), Map.entry("EstoqueAjuste",
                 List.of("loteId", "deltaQuantidade", "motivo", "tipo")), Map.entry("ProdutoCriar", List.of("sku",
                 "nome", "precoVenda", "perecivel")), Map.entry("PagamentoCriar", List.of("forma", "valor")),
@@ -207,7 +212,7 @@ class SegurancaMvcTest {
             assertThat(respostas.has("415")).isEqualTo(operacao.getValue().has("requestBody"));
             assertThat(respostas.has("429")).isEqualTo(path.getKey().equals("/api/v1/auth/login"));
         }));
-        assertThat(api.path("paths").size()).isEqualTo(23);
+        assertThat(api.path("paths").size()).isEqualTo(25);
         for (String route : List.of("refresh", "logout", "logout-all")) {
             var operation = api.path("paths").path("/api/v1/auth/" + route).path("post");
             assertThat(operation.path("security").get(0).has("refreshCookie")).isTrue();
@@ -293,7 +298,7 @@ class SegurancaMvcTest {
     @Test
     void vendaExigeChaveETotalDoClienteERejeitado() throws Exception {
         var t = token(Perfil.VENDEDOR);
-        String body = "{\"canal\":\"VENDA_DIRETA\",\"itens\":[{\"produtoId\":\"" + UUID.randomUUID() + "\",\"quantidade\":1}]}";
+        String body = "{\"canal\":\"VENDA_DIRETA\",\"itens\":[{\"produtoId\":\"" + UUID.randomUUID() + "\",\"quantidade\":1,\"precoEsperado\":6.25}]}";
         mvc.perform(post("/api/v1/vendas").header("Authorization", "Bearer " + t)
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
         mvc.perform(post("/api/v1/vendas").header("Authorization", "Bearer " + t).header("Idempotency-Key", "v1")
@@ -303,13 +308,50 @@ class SegurancaMvcTest {
     }
 
     @Test
+    void vendaExigePrecoEsperadoERejeitaCampoDeSobrescrita() throws Exception {
+        String t = token(Perfil.VENDEDOR);
+        String inicio = "{\"canal\":\"VENDA_DIRETA\",\"itens\":[{\"produtoId\":\"" + id
+                + "\",\"quantidade\":1";
+        mvc.perform(post("/api/v1/vendas").header("Authorization", "Bearer " + t)
+                .header("Idempotency-Key", "preco").contentType(MediaType.APPLICATION_JSON).content(inicio + "}]}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors['itens[0].precoEsperado']").exists());
+        mvc.perform(post("/api/v1/vendas").header("Authorization", "Bearer " + t)
+                .header("Idempotency-Key", "preco").contentType(MediaType.APPLICATION_JSON)
+                .content(inicio + ",\"precoEsperado\":6.25,\"valorUnitario\":0.01}]}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(operacoes);
+    }
+
+    @Test
+    void preparacaoRecebeIntencaoTipadaComDinheiroExato() throws Exception {
+        var t = token(Perfil.VENDEDOR);
+        String corpo = """
+                {"tipo":"VENDA","dados":{"canal":"VENDA_DIRETA","itens":[
+                {"produtoId":"%s","quantidade":1,"precoEsperado":99999999999999999.99}]}}
+                """.formatted(id);
+        mvc.perform(post("/api/v1/operacoes").header("Authorization", "Bearer " + t)
+                .header("Idempotency-Key", "intencao").contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isOk());
+        var intencao = ArgumentCaptor.forClass(OperacaoDto.Intencao.class);
+        verify(operacoes).preparar(any(), eq("intencao"), intencao.capture());
+        var confirmacao = (OperacaoDto.Confirmar) intencao.getValue();
+        String persistido = json.writerFor(OperacaoDto.Intencao.class).writeValueAsString(confirmacao);
+        assertThat(persistido).contains("\"tipo\":\"VENDA\"", "\"precoEsperado\":99999999999999999.99");
+        assertThat(json.readValue(persistido, OperacaoDto.Intencao.class)).isEqualTo(confirmacao);
+        mvc.perform(post("/api/v1/operacoes").header("Authorization", "Bearer " + t)
+                .header("Idempotency-Key", "intencao").contentType(MediaType.APPLICATION_JSON)
+                .content(corpo.replace("99999999999999999.99", "1.001")))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void criacaoERepeticaoTemStatusDistintos() throws Exception {
         var t = token(Perfil.VENDEDOR);
         var view = vendaSintetica();
-        when(vendas.criar(any(), eq("v1"), any())).thenReturn(new Resultado<>(view, false))
+        when(operacoes.executar(any(), eq("v1"), any(), eq(VendaDto.View.class))).thenReturn(new Resultado<>(view, false))
                 .thenReturn(new Resultado<>(view, true));
         String body = "{\"clienteId\":\"" + view.clienteId() + "\",\"canal\":\"VENDA_DIRETA\",\"itens\":[{\"produtoId\":\"" + view.itens()
-                .getFirst().produtoId() + "\",\"quantidade\":1}]}";
+                .getFirst().produtoId() + "\",\"quantidade\":1,\"precoEsperado\":6.25}]}";
         mvc.perform(post("/api/v1/vendas").header("Authorization", "Bearer " + t).header("Idempotency-Key", "v1")
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(view.id().toString())).andExpect(jsonPath("$.valorTotal").value(6.25))
@@ -387,7 +429,7 @@ class SegurancaMvcTest {
         mvc.perform(request(HttpMethod.valueOf(metodo), rota).with(antiforgery()).header("Authorization", "Bearer " + token(Perfil.ADMIN))
                 .header("Idempotency-Key", "audit-inteiro").contentType(MediaType.APPLICATION_JSON).content(corpo))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("REQUISICAO_INVALIDA"));
-        verifyNoInteractions(vendas, estoque, produtos);
+        verifyNoInteractions(vendas, estoque, produtos, operacoes);
     }
 
     @Test
@@ -421,7 +463,7 @@ class SegurancaMvcTest {
         return new VendaDto.View(venda, id, id, Instant.parse("2026-12-07T12:00:00Z"), Canal.VENDA_DIRETA,
                 StatusVenda.CONFIRMADA, new BigDecimal("6.25"), List.of(new VendaDto.ItemView(id, id, id, 1,
                 new BigDecimal("6.25"), new BigDecimal("2.00"))), new PagamentoDto.Resumo(new BigDecimal("0.00"),
-                new BigDecimal("6.25"), StatusFinanceiro.PENDENTE, List.of()), null, null, null);
+                new BigDecimal("6.25"), StatusFinanceiro.PENDENTE, List.of()), null, null, null, null, null);
     }
 
     @Test
@@ -497,22 +539,30 @@ class SegurancaMvcTest {
         String t = token(Perfil.ADMIN);
         UUID produto = UUID.randomUUID();
         UUID lote = UUID.randomUUID();
-        when(estoque.entrada(any(), any())).thenReturn(new EstoqueDto.LoteView(lote, produto, "AUD-01", null, null,
-                new BigDecimal("2.25"), 10, 0));
-        when(estoque.ajustar(any(), any())).thenReturn(new EstoqueDto.LoteView(lote, produto, "AUD-01", null, null,
-                new BigDecimal("2.25"), 8, 1));
+        var loteEntrada = new EstoqueDto.LoteView(lote, produto, "AUD-01", null, null, new BigDecimal("2.25"), 10, 0);
+        var loteAjuste = new EstoqueDto.LoteView(lote, produto, "AUD-01", null, null, new BigDecimal("2.25"), 8, 1);
+        when(operacoes.executar(any(), eq("entrada"), any(),
+                eq(EstoqueDto.MovimentoRegistrado.class)))
+                .thenReturn(new Resultado<>(new EstoqueDto.MovimentoRegistrado(null, loteEntrada), false));
+        when(operacoes.executar(any(), eq("ajuste"), any(),
+                eq(EstoqueDto.MovimentoRegistrado.class)))
+                .thenReturn(new Resultado<>(new EstoqueDto.MovimentoRegistrado(null, loteAjuste), false));
         mvc.perform(post("/api/v1/estoque/entradas").header("Authorization", "Bearer " + t)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"produtoId\":\"" + produto + "\",\"codigoLote\":\"AUD-01\",\"custoUnitario\":2.25,\"quantidade\":10}"))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(lote.toString()))
-                .andExpect(jsonPath("$.saldoAtual").value(10)).andExpect(jsonPath("$.custoUnitario").value(2.25));
+                .header("Idempotency-Key", "entrada").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"produtoId\":\"" + produto
+                        + "\",\"codigoLote\":\"AUD-01\",\"custoUnitario\":2.25,\"quantidade\":10}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.loteAposOperacao.id").value(lote.toString()))
+                .andExpect(jsonPath("$.loteAposOperacao.saldoAtual").value(10))
+                .andExpect(jsonPath("$.loteAposOperacao.custoUnitario").value(2.25));
         mvc.perform(post("/api/v1/estoque/ajustes").header("Authorization", "Bearer " + t)
-                .contentType(MediaType.APPLICATION_JSON)
+                .header("Idempotency-Key", "ajuste").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"loteId\":\"" + lote + "\",\"tipo\":\"PERDA\",\"motivo\":\"Sintético\",\"deltaQuantidade\":-2}"))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.saldoAtual").value(8));
-        verify(estoque).entrada(any(), argThat(d -> d.quantidade() == 10 && d.custoUnitario()
-                .compareTo(new BigDecimal("2.25")) == 0));
-        verify(estoque).ajustar(any(), argThat(d -> d.deltaQuantidade() == -2));
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.loteAposOperacao.saldoAtual").value(8));
+        verify(operacoes).executar(any(), eq("entrada"), argThat(d -> d instanceof OperacaoDto.Entrada e
+                && e.dados().quantidade() == 10 && e.dados().custoUnitario().compareTo(new BigDecimal("2.25")) == 0),
+                eq(EstoqueDto.MovimentoRegistrado.class));
+        verify(operacoes).executar(any(), eq("ajuste"), argThat(d -> d instanceof OperacaoDto.Ajuste a
+                && a.dados().deltaQuantidade() == -2), eq(EstoqueDto.MovimentoRegistrado.class));
     }
 
     @Test
@@ -520,8 +570,8 @@ class SegurancaMvcTest {
         UUID venda = UUID.randomUUID();
         UUID pagamento = UUID.randomUUID();
         var view = new PagamentoDto.View(pagamento, venda, id, new BigDecimal("50.25"), Forma.PIX,
-                Instant.parse("2026-12-07T12:00:00Z"), StatusPagamento.RECEBIDO, null, null, null);
-        when(vendas.receber(any(), eq(venda), eq("p1"), any())).thenReturn(new Resultado<>(view, false))
+                Instant.parse("2026-12-07T12:00:00Z"), StatusPagamento.RECEBIDO, null, null, null, null, null);
+        when(operacoes.executar(any(), eq("p1"), any(), eq(PagamentoDto.View.class))).thenReturn(new Resultado<>(view, false))
                 .thenReturn(new Resultado<>(view, true));
         String t = token(Perfil.VENDEDOR);
         for (int statusEsperado : new int[] { 201, 200 }) {
@@ -531,8 +581,9 @@ class SegurancaMvcTest {
                     .andExpect(jsonPath("$.id").value(pagamento.toString())).andExpect(jsonPath("$.valor").value(50.25))
                     .andExpect(jsonPath("$.status").value("RECEBIDO"));
         }
-        verify(vendas, times(2)).receber(any(), eq(venda), eq("p1"), argThat(d -> d.valor()
-                .compareTo(new BigDecimal("50.25")) == 0));
+        verify(operacoes, times(2)).executar(any(), eq("p1"), argThat(d -> d instanceof OperacaoDto.Receber r
+                && r.vendaId().equals(venda) && r.dados().valor().compareTo(new BigDecimal("50.25")) == 0),
+                eq(PagamentoDto.View.class));
     }
 
     @Test
@@ -686,7 +737,7 @@ class SegurancaMvcTest {
             casos.add(Arguments.of("POST", "/api/v1/estoque/entradas", "{\"produtoId\":\"" + id
                     + "\",\"codigoLote\":\"SINTETICO\",\"quantidade\":1,\"custoUnitario\":" + valor + "}"));
             casos.add(Arguments.of("POST", "/api/v1/vendas", "{\"canal\":\"VENDA_DIRETA\",\"itens\":[{\"produtoId\":\"" + id
-                    + "\",\"quantidade\":1,\"valorUnitario\":" + valor + "}]}"));
+                    + "\",\"quantidade\":1,\"precoEsperado\":" + valor + "}]}"));
             casos.add(Arguments.of("POST", "/api/v1/vendas/" + id + "/pagamentos", "{\"forma\":\"PIX\",\"valor\":" + valor + "}"));
             casos.add(Arguments.of("POST", "/api/v1/vendas", "{\"canal\":\"VENDA_DIRETA\",\"itens\":[{\"produtoId\":\"" + id
                     + "\",\"quantidade\":1}],\"pagamentoInicial\":{\"forma\":\"PIX\",\"valor\":" + valor + "}}"));

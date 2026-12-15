@@ -184,7 +184,7 @@ class PostgresRollbackAndFinancialIT extends PostgresIntegrationTestSupport {
                 + "raise exception 'synthetic initial payment rollback'; end");
         String chaveInicial = "rollback-initial-payment-" + UUID.randomUUID();
         var vendaComPagamentoInicial = new VendaDto.Criar(cliente, Canal.VENDA_DIRETA,
-                List.of(new VendaDto.Item(produtoInicial, 1, null)), pagamento("30.00"));
+                List.of(new VendaDto.Item(produtoInicial, 1, new BigDecimal("30.00"))), pagamento("30.00"));
         try {
             assertThatThrownBy(() -> vendas.criar(admin, chaveInicial, vendaComPagamentoInicial))
                     .isInstanceOf(RuntimeException.class);
@@ -478,20 +478,25 @@ class PostgresRollbackAndFinancialIT extends PostgresIntegrationTestSupport {
 
     private UUID criarVendaComPagamento(UUID cliente, UUID produto, String chave) {
         var resultado = vendas.criar(admin, chave + "-" + UUID.randomUUID(),
-                new VendaDto.Criar(cliente, Canal.VENDA_DIRETA, List.of(new VendaDto.Item(produto, 1, null)),
+                new VendaDto.Criar(cliente, Canal.VENDA_DIRETA, List.of(new VendaDto.Item(produto, 1, preco(produto))),
                         pagamento("20.00")));
         vendaIds.add(resultado.valor().id());
         return resultado.valor().id();
     }
 
-    private static VendaDto.Criar venda(UUID cliente, UUID produto, int quantidade) {
+    private VendaDto.Criar venda(UUID cliente, UUID produto, int quantidade) {
         return new VendaDto.Criar(cliente, Canal.VENDA_DIRETA,
-                List.of(new VendaDto.Item(produto, quantidade, null)), null);
+                List.of(new VendaDto.Item(produto, quantidade, preco(produto))), null);
     }
 
-    private static VendaDto.Criar vendaDoisProdutos(UUID cliente, UUID produtoA, UUID produtoB) {
+    private VendaDto.Criar vendaDoisProdutos(UUID cliente, UUID produtoA, UUID produtoB) {
         return new VendaDto.Criar(cliente, Canal.VENDA_DIRETA,
-                List.of(new VendaDto.Item(produtoA, 1, null), new VendaDto.Item(produtoB, 1, null)), null);
+                List.of(new VendaDto.Item(produtoA, 1, preco(produtoA)), new VendaDto.Item(produtoB, 1, preco(produtoB))), null);
+    }
+
+    private BigDecimal preco(UUID produto) {
+        return jdbc.queryForObject("select preco_venda from produto where empresa_id = ? and id = ?",
+                BigDecimal.class, admin.empresaId(), produto);
     }
 
     private static PagamentoDto.Criar pagamento(String valor) {

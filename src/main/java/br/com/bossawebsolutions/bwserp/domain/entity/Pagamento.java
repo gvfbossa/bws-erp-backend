@@ -29,6 +29,9 @@ public class Pagamento extends RegistroEmpresa {
     @Column(nullable = false)
     private UUID usuarioId;
 
+    @Column(length = 120, updatable = false)
+    private String usuarioNomeNoEvento;
+
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal valor;
 
@@ -50,6 +53,9 @@ public class Pagamento extends RegistroEmpresa {
 
     private UUID estornadoPor;
 
+    @Column(length = 120)
+    private String estornadoPorNomeNoEvento;
+
     @Column(nullable = false, length = 100)
     private String chaveIdempotencia;
 
@@ -61,9 +67,15 @@ public class Pagamento extends RegistroEmpresa {
 
     public Pagamento(UUID empresaId, UUID vendaId, UUID usuarioId, BigDecimal valor, Forma forma, Instant recebidoEm,
             String chaveIdempotencia, String payloadHash) {
+        this(empresaId, vendaId, usuarioId, valor, forma, recebidoEm, chaveIdempotencia, payloadHash, null);
+    }
+
+    public Pagamento(UUID empresaId, UUID vendaId, UUID usuarioId, BigDecimal valor, Forma forma, Instant recebidoEm,
+            String chaveIdempotencia, String payloadHash, String usuarioNome) {
         super(empresaId);
         this.vendaId = vendaId;
         this.usuarioId = usuarioId;
+        this.usuarioNomeNoEvento = usuarioNome;
         this.valor = valor;
         this.forma = forma;
         this.recebidoEm = recebidoEm;
@@ -73,6 +85,10 @@ public class Pagamento extends RegistroEmpresa {
     }
 
     public void estornar(String motivo, Instant instante, UUID autor) {
+        estornar(motivo, instante, autor, null);
+    }
+
+    public void estornar(String motivo, Instant instante, UUID autor, String autorNome) {
         if (status == StatusPagamento.ESTORNADO) {
             return;
         }
@@ -80,11 +96,16 @@ public class Pagamento extends RegistroEmpresa {
         motivoEstorno = motivo;
         estornadoEm = instante;
         estornadoPor = autor;
+        estornadoPorNomeNoEvento = autorNome;
         auditar(autor);
     }
 
     public UUID getVendaId() {
         return vendaId;
+    }
+
+    public String getUsuarioNomeNoEvento() {
+        return usuarioNomeNoEvento;
     }
 
     public UUID getUsuarioId() {
@@ -125,5 +146,9 @@ public class Pagamento extends RegistroEmpresa {
 
     public String getPayloadHash() {
         return payloadHash;
+    }
+
+    public String getEstornadoPorNomeNoEvento() {
+        return estornadoPorNomeNoEvento;
     }
 }

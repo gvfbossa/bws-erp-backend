@@ -22,6 +22,8 @@ public interface LoteRepository extends JpaRepository<Lote, UUID>, JpaSpecificat
     @EntityGraph(attributePaths = "produto")
     Page<Lote> findAll(Specification<Lote> specification, Pageable pageable);
 
+    boolean existsByEmpresaIdAndId(UUID empresaId, UUID id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select l from Lote l join fetch l.produto where l.empresaId=:empresaId and l.produto.id=:produtoId order by l.id")
     List<Lote> bloquearProduto(UUID produtoId, UUID empresaId);

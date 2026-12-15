@@ -386,15 +386,15 @@ class PostgresConcurrencyIT extends PostgresIntegrationTestSupport {
                 () -> vendas.criar(vendedor, "price-sale-" + UUID.randomUUID(), pedido(cliente, produto, 1)), 2);
         registrarVendas(resultados);
 
-        assertThat(resultados).allSatisfy(t -> assertThat(t.error()).isNull());
-        UUID vendaId = resultados.stream().filter(t -> t.value() instanceof Resultado<?>)
-                .map(t -> ((Resultado<?>) t.value()).valor()).filter(VendaDto.View.class::isInstance)
-                .map(VendaDto.View.class::cast).map(VendaDto.View::id).findFirst().orElseThrow();
-        BigDecimal snapshot = jdbc.queryForObject("select valor_unitario from item_venda where venda_id = ?",
-                BigDecimal.class, vendaId);
-        assertThat(snapshot).isIn(new BigDecimal("100.00"), new BigDecimal("125.00"));
-        assertThat(jdbc.queryForObject("select valor_total from venda where id = ?", BigDecimal.class, vendaId))
-                .isEqualByComparingTo(snapshot);
+        assertThat(resultados).anySatisfy(t -> assertThat(t.error()).isNull());
+        var venda = resultados.stream().filter(t -> t.value() instanceof Resultado<?>).findFirst();
+        if (venda.isPresent()) {
+            var confirmada = (VendaDto.View) ((Resultado<?>) venda.get().value()).valor();
+            assertThat(confirmada.valorTotal()).isEqualByComparingTo("100.00");
+        } else {
+            assertThat(resultados).anySatisfy(t -> assertThat(t.error()).isInstanceOfSatisfying(
+                    RegraException.class, e -> assertThat(e.code).isEqualTo("PRECO_DIVERGENTE")));
+        }
     }
 
     @Test
@@ -532,7 +532,7 @@ class PostgresConcurrencyIT extends PostgresIntegrationTestSupport {
         Operador vendedor = criarUsuario(Perfil.VENDEDOR);
         var criada = vendas.criar(vendedor, "venda-anonima-race-" + UUID.randomUUID(),
                 new VendaDto.Criar(null, Canal.VENDA_DIRETA,
-                        List.of(new VendaDto.Item(produto, 1, null)), pagamento("100.00")));
+                        List.of(new VendaDto.Item(produto, 1, new BigDecimal("100.00"))), pagamento("100.00")));
         UUID vendaId = criada.valor().id();
         vendasCriadas.add(vendaId);
         Operador adminA = criarUsuario(Perfil.ADMIN);
@@ -1086,12 +1086,12 @@ class PostgresConcurrencyIT extends PostgresIntegrationTestSupport {
 
     private static VendaDto.Criar pedido(UUID cliente, UUID produto, int quantidade) {
         return new VendaDto.Criar(cliente, Canal.VENDA_DIRETA,
-                List.of(new VendaDto.Item(produto, quantidade, null)), null);
+                List.of(new VendaDto.Item(produto, quantidade, new BigDecimal("100.00"))), null);
     }
 
     private static VendaDto.Criar pedidoMulti(UUID cliente, UUID primeiro, UUID segundo) {
         return new VendaDto.Criar(cliente, Canal.VENDA_DIRETA,
-                List.of(new VendaDto.Item(primeiro, 1, null), new VendaDto.Item(segundo, 1, null)), null);
+                List.of(new VendaDto.Item(primeiro, 1, new BigDecimal("100.00")), new VendaDto.Item(segundo, 1, new BigDecimal("100.00"))), null);
     }
 
     private static PagamentoDto.Criar pagamento(String valor) {

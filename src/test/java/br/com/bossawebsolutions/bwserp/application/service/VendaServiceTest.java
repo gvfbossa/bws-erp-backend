@@ -76,7 +76,7 @@ class VendaServiceTest {
     }
 
     Criar pedido(UUID cliente) {
-        return new Criar(cliente, Canal.VENDA_DIRETA, List.of(new Item(produto, 20, null)), null);
+        return new Criar(cliente, Canal.VENDA_DIRETA, List.of(new Item(produto, 20, new BigDecimal("6.00"))), null);
     }
 
     Venda persistida() {
@@ -92,7 +92,7 @@ class VendaServiceTest {
 
     @Test
     void calculaNoServidorAgrupaEGravaAntesDaSaida() {
-        var d = new Criar(cliente, Canal.VENDA_DIRETA, List.of(new Item(produto, 8, null), new Item(produto, 12, null)),
+        var d = new Criar(cliente, Canal.VENDA_DIRETA, List.of(new Item(produto, 8, new BigDecimal("6.00")), new Item(produto, 12, new BigDecimal("6.00"))),
                 null);
         var r = service.criar(vendedor, "v1", d);
         assertThat(r.valor().valorTotal()).isEqualByComparingTo("120.00");
@@ -101,7 +101,7 @@ class VendaServiceTest {
         verify(estoque).alocar(eq(vendedor), argThat(m -> m.get(produto).quantidade() == 20));
         var ordem = inOrder(repo, estoque);
         ordem.verify(repo).saveAndFlush(any());
-        ordem.verify(estoque).baixar(eq(vendedor), any());
+        ordem.verify(estoque).baixar(eq(vendedor), any(), any());
         verify(tm).commit(any());
     }
 
@@ -110,7 +110,7 @@ class VendaServiceTest {
         assertThatThrownBy(() -> service.criar(vendedor, "v1", pedido(null))).isInstanceOf(RegraException.class);
         verify(tm).rollback(any());
         verify(repo, never()).saveAndFlush(any());
-        verify(estoque, never()).baixar(any(), any());
+        verify(estoque, never()).baixar(any(), any(), any());
     }
 
     @Test
@@ -119,7 +119,7 @@ class VendaServiceTest {
                 new BigDecimal("120.00")));
         service.criar(vendedor, "v1", d);
         verify(pagamentos).receber(any(), eq(new BigDecimal("120.00")), eq(true), eq(false), eq(vendedor),
-                startsWith("inicial:"), eq(d.pagamentoInicial()));
+                startsWith("inicial:"), eq(d.pagamentoInicial()), any());
         verify(tm).commit(any());
     }
 
@@ -127,7 +127,7 @@ class VendaServiceTest {
     void falhaInicialPropagaRollbackSemCommit() {
         var d = new Criar(cliente, Canal.VENDA_DIRETA, pedido(cliente).itens(), new PagamentoDto.Criar(Forma.PIX,
                 new BigDecimal("50.00")));
-        when(pagamentos.receber(any(), any(), anyBoolean(), anyBoolean(), any(), any(), any()))
+        when(pagamentos.receber(any(), any(), anyBoolean(), anyBoolean(), any(), any(), any(), any()))
                 .thenThrow(RegraException.conflito("FALHA", "Falha sintética"));
         assertThatThrownBy(() -> service.criar(vendedor, "v1", d)).isInstanceOf(RegraException.class);
         verify(tm).rollback(any());
@@ -192,7 +192,7 @@ class VendaServiceTest {
         assertThat(r.status()).isEqualTo(StatusVenda.CANCELADA);
         assertThat(r.canceladaPor()).isEqualTo(admin.id());
         service.cancelar(admin, v.getId(), "Outro motivo");
-        verify(estoque, times(1)).devolver(any(), any(), any());
+        verify(estoque, times(1)).devolver(any(), any(), any(), any());
         assertThat(v.getItens()).hasSize(1);
         assertThat(v.getMotivoCancelamento()).isEqualTo("Motivo sintético");
     }
@@ -205,7 +205,7 @@ class VendaServiceTest {
         when(repo.bloquear(v.getId(), ID_INICIAL)).thenReturn(Optional.of(v));
         when(pagamentos.totalRecebido(ID_INICIAL, v.getId())).thenReturn(BigDecimal.ONE);
         assertThatThrownBy(() -> service.cancelar(admin, v.getId(), "Motivo")).isInstanceOf(RegraException.class);
-        verify(estoque, never()).devolver(any(), any(), any());
+        verify(estoque, never()).devolver(any(), any(), any(), any());
     }
 
     @Test
@@ -227,9 +227,9 @@ class VendaServiceTest {
         when(repo.bloquear(v.getId(), ID_INICIAL)).thenReturn(Optional.of(v));
         var d = new PagamentoDto.Criar(Forma.PIX, new BigDecimal("120.00"));
         var original = new PagamentoDto.View(UUID.randomUUID(), v.getId(), vendedor.id(), d.valor(), d.forma(),
-                clock.instant(), StatusPagamento.RECEBIDO, null, null, null);
+                clock.instant(), StatusPagamento.RECEBIDO, null, null, null, null, null);
         when(pagamentos.receber(eq(v.getId()), eq(v.getValorTotal()), eq(true), eq(false), eq(vendedor), eq("p1"),
-                eq(d))).thenThrow(new DataIntegrityViolationException("Conflito sintético"));
+                eq(d), any())).thenThrow(new DataIntegrityViolationException("Conflito sintético"));
         when(pagamentos.repeticao(v.getId(), vendedor, "p1", d)).thenReturn(Optional.of(original));
         var resultado = service.receber(vendedor, v.getId(), "p1", d);
         assertThat(resultado.repetido()).isTrue();
@@ -237,7 +237,7 @@ class VendaServiceTest {
         var ordem = inOrder(tm, repo, pagamentos);
         ordem.verify(tm).getTransaction(any());
         ordem.verify(repo).bloquear(v.getId(), ID_INICIAL);
-        ordem.verify(pagamentos).receber(v.getId(), v.getValorTotal(), true, false, vendedor, "p1", d);
+        ordem.verify(pagamentos).receber(v.getId(), v.getValorTotal(), true, false, vendedor, "p1", d, null);
         ordem.verify(tm).rollback(any());
         ordem.verify(tm).getTransaction(any());
         ordem.verify(repo).bloquear(v.getId(), ID_INICIAL);
@@ -250,7 +250,7 @@ class VendaServiceTest {
         var v = persistida();
         when(repo.bloquear(v.getId(), ID_INICIAL)).thenReturn(Optional.of(v));
         var d = new PagamentoDto.Criar(Forma.PIX, new BigDecimal("120.00"));
-        when(pagamentos.receber(any(), any(), anyBoolean(), anyBoolean(), any(), any(), any()))
+        when(pagamentos.receber(any(), any(), anyBoolean(), anyBoolean(), any(), any(), any(), any()))
                 .thenThrow(new DataIntegrityViolationException("Conflito sintético"));
         when(pagamentos.repeticao(v.getId(), vendedor, "p1", d)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.receber(vendedor, v.getId(), "p1", d))
@@ -264,7 +264,7 @@ class VendaServiceTest {
         var v = persistida();
         when(repo.bloquear(v.getId(), ID_INICIAL)).thenReturn(Optional.of(v));
         var d = new PagamentoDto.Criar(Forma.PIX, new BigDecimal("120.00"));
-        when(pagamentos.receber(any(), any(), anyBoolean(), anyBoolean(), any(), any(), any()))
+        when(pagamentos.receber(any(), any(), anyBoolean(), anyBoolean(), any(), any(), any(), any()))
                 .thenThrow(new DataIntegrityViolationException("Conflito sintético"));
         when(pagamentos.repeticao(v.getId(), vendedor, "p1", d)).thenThrow(RegraException.conflito("CHAVE_REUTILIZADA",
                 "Conteúdo divergente."));

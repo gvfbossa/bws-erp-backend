@@ -79,9 +79,15 @@ class PostgresHttpPersistenceIT extends PostgresIntegrationTestSupport {
         this.port = port;
     }
 
+    private final java.util.List<String> chavesCriadas = new java.util.ArrayList<>();
+
     @AfterEach
     void removerDadosSinteticos() {
+        chavesCriadas.forEach(chave -> jdbc.update("delete from operacao_comercial where empresa_id = ? and chave = ?",
+                ID_INICIAL, chave));
+        chavesCriadas.clear();
         vendasCriadas.forEach(id -> {
+            jdbc.update("delete from operacao_comercial where empresa_id = ? and venda_id = ?", ID_INICIAL, id);
             jdbc.update("delete from mov_estoque where item_venda_id in (select id from item_venda where venda_id = ?)", id);
             jdbc.update("delete from pagamento where venda_id = ?", id);
             jdbc.update("delete from item_venda where venda_id = ?", id);
@@ -165,6 +171,7 @@ class PostgresHttpPersistenceIT extends PostgresIntegrationTestSupport {
         lotesCriados.add(lote);
         String token = auth.login(new UsuariosDto.Login(adminEmail(), adminPassword())).token().accessToken();
         String chave = "http-failure-" + UUID.randomUUID();
+        chavesCriadas.add(chave);
         String marker = "synthetic-sensitive-trigger-message";
         String function = "http_fail_fn_" + UUID.randomUUID().toString().replace("-", "");
         String trigger = "http_fail_tr_" + UUID.randomUUID().toString().replace("-", "");
@@ -173,7 +180,7 @@ class PostgresHttpPersistenceIT extends PostgresIntegrationTestSupport {
         jdbc.execute("create trigger " + trigger + " before insert on mov_estoque for each row execute function "
                 + function + "()");
         String body = "{\"clienteId\":\"" + cliente + "\",\"canal\":\"VENDA_DIRETA\",\"itens\":[{"
-                + "\"produtoId\":\"" + produto.id() + "\",\"quantidade\":1,\"valorUnitario\":null}],"
+                + "\"produtoId\":\"" + produto.id() + "\",\"quantidade\":1,\"precoEsperado\":15.00}],"
                 + "\"pagamentoInicial\":null}";
         String passwordHash = usuario.getSenhaHash();
         String jwtSecret = environment.getProperty("bwserp.jwt-secret");

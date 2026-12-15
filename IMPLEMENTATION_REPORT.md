@@ -1017,3 +1017,28 @@ e suporte/decisão comercial dos riscos residuais. Angular22 fica no backlog fut
 manter21 e arquitetura, sem novos estudos ou upgrades por novidade. Histórico e
 evidências preservados. Sem novas auditorias/rede/testes funcionais, commit/push/
 deploy ou outro bloco. Aguardar autorização específica para trabalho posterior.
+
+## Fase 04 — Bloco 04.3A — robustez das operações comerciais
+
+A V4 acrescenta o registro multiempresa de intenções e os nomes históricos dos
+operadores. A preparação explícita e o POST direto usam o mesmo registro
+imutável. Um rollback preserva a preparação para recuperação posterior. O
+snapshot do resultado e os efeitos de venda, recebimento, cancelamento,
+estorno ou estoque compartilham uma transação. A conclusão serializa pela mesma
+linha de usuário já usada nos fluxos comerciais. Os locks de venda, produto e
+lote mantêm a ordem existente.
+
+A API requer chave nas escritas de estoque, cancelamento e estorno, e preço
+esperado em cada item de venda. O replay resolve o resultado antes da checagem
+do preço atual. O modo de recuperação compatível de vendas e recebimentos
+legados preserva os hashes originais e usa o preço gravado nos itens quando
+o hash antigo foi calculado com o catálogo. A V4 conserva como nulos os nomes
+históricos indisponíveis. O resultado comercial persistido e a leitura do
+recurso atual têm endpoints próprios. Política de expiração, descarte e
+rejeição terminal persistida segue pendente. O frontend fica para adaptação
+ao contrato atualizado.
+
+O build limpo offline aprovou 394 testes isolados. Os cenários PostgreSQL
+foram compilados, e o gate existente foi bloqueado pelo Docker via Snap
+antes de iniciar o banco descartável. A homologação real da V4 segue pendente.
+Detalhes e comando externo em `RELATORIO_FASE_04_BLOCO_03A.md`.

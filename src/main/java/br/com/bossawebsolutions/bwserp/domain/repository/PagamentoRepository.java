@@ -13,6 +13,8 @@ public interface PagamentoRepository extends JpaRepository<Pagamento, UUID> {
 
     Optional<Pagamento> findByIdAndEmpresaId(UUID id, UUID empresaId);
 
+    boolean existsByEmpresaIdAndVendaIdAndId(UUID empresaId, UUID vendaId, UUID id);
+
     @Query("""
         select new br.com.bossawebsolutions.bwserp.domain.repository.projection.TotalRecebidoProjection(
           p.vendaId, sum(p.valor))

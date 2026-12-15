@@ -231,7 +231,7 @@ admite application/problem+json; caso contrário, esses dois erros não têm cor
 | GET/POST /produtos; GET/PATCH /produtos/{id} | consulta autenticada, escrita admin |
 | GET/POST /clientes; GET/PATCH /clientes/{id} | ambos os perfis; sem exclusão |
 | GET /estoque/lotes | produto,validadeInicio,validadeFim,saldoMin,page,size |
-| POST /estoque/entradas; POST /estoque/ajustes | escrita admin; ajuste retorna lote atualizado |
+| POST /estoque/entradas; POST /estoque/ajustes | ADMIN; retornam movimento e snapshot do lote |
 | GET /estoque/movimentacoes | lote,inicio,fim (instantes inclusivos),page,size |
 | GET /estoque/saldos | produto,page,size; físico inclui vencidos/inativos; vendável os exclui |
 | POST /vendas; GET /vendas; GET /vendas/{id} | vendedor restrito às próprias vendas; admin global |
@@ -254,12 +254,12 @@ retorna 409/VERSAO_DESATUALIZADA; conflito JPA retorna 409/CONFLITO seguro.
 Após conflito, consulte novamente antes de reenviar; não incremente a versão
 no consumidor. A resposta é montada após flush, com a versão efetiva do JPA.
 
-POST /vendas e POST /vendas/{id}/pagamentos exigem `Idempotency-Key`:
-1–100 caracteres em `[A-Za-z0-9._:-]`. Vendas têm chave por usuário;
-pagamentos por venda/operador. Mesma chave/conteúdo retorna o registro original
-(200), conteúdo divergente retorna 409, criação retorna 201. Itens duplicados
-do mesmo produto são agrupados; preços distintos entre duplicatas são 400.
-Preço omitido usa catálogo sob lock. Total nunca é aceito do cliente.
+As escritas comerciais exigem `Idempotency-Key` de 1 a 100 caracteres em
+`[A-Za-z0-9._:-]`. Consulte as intenções do operador em `GET /operacoes`.
+Cada item de venda exige `precoEsperado`. O servidor confere o catálogo sob
+lock antes de uma nova venda e responde `409 PRECO_DIVERGENTE` se o preço
+mudou. Os contratos de recuperação, estoque e histórico de operadores estão
+em [API_CONTRACT.md](API_CONTRACT.md).
 
 Venda sem cliente exige pagamento integral na criação. Recebimentos parciais
 exigem cliente na venda e não excedem o saldo. Estorno administrativo preserva

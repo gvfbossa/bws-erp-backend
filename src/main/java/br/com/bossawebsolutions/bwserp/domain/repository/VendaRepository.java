@@ -17,6 +17,9 @@ public interface VendaRepository extends JpaRepository<Venda, UUID>, JpaSpecific
 
     Optional<Venda> findByEmpresaIdAndUsuarioIdAndChaveIdempotencia(UUID empresaId, UUID usuarioId, String chave);
 
+    @Query("select v.usuarioId from Venda v where v.id = :id and v.empresaId = :empresaId")
+    Optional<UUID> autor(UUID id, UUID empresaId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select v from Venda v where v.id=:id and v.empresaId=:empresaId")
     Optional<Venda> bloquear(UUID id, UUID empresaId);

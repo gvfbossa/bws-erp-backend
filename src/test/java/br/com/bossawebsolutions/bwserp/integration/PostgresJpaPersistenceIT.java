@@ -139,7 +139,7 @@ class PostgresJpaPersistenceIT extends PostgresIntegrationTestSupport {
     void vendaHidrataSnapshotsAssociaçõesEnumsESerializaComOsivDesligado() throws Exception {
         Operador admin = new Operador(adminId(), ID_INICIAL, Perfil.ADMIN);
         var produto = produtoService.criar(admin, new ProdutoDto.Criar("JPA-SNAPSHOT", "Produto snapshot", null, 100,
-                new BigDecimal("9.50"), true));
+                new BigDecimal("8.75"), true));
         LocalDate hoje = LocalDate.now();
         LocalDate validade = hoje.plusDays(20);
         estoqueService.entrada(admin, new EstoqueDto.Entrada(produto.id(), "LOTE-JPA-01", hoje.minusDays(2),
@@ -201,7 +201,7 @@ class PostgresJpaPersistenceIT extends PostgresIntegrationTestSupport {
         var cliente = clienteService.criar(admin,
                 new ClienteDto.Criar("Cliente cancelamento", null, null, TipoCliente.PF));
         var venda = vendaService.criar(admin, "it-cancela-" + UUID.randomUUID(), new VendaDto.Criar(cliente.id(),
-                Canal.VENDA_DIRETA, List.of(new VendaDto.Item(produto.id(), 1, null)), null)).valor();
+                Canal.VENDA_DIRETA, List.of(new VendaDto.Item(produto.id(), 1, produto.precoVenda())), null)).valor();
         UUID vendaId = venda.id();
         UUID itemId = venda.itens().getFirst().id();
         assertThat(jdbc.queryForObject("select saldo_atual from lote where id = ?", Integer.class, lote.id()))

@@ -33,6 +33,9 @@ public class Venda extends RegistroEmpresa {
     @Column(nullable = false)
     private UUID usuarioId;
 
+    @Column(length = 120, updatable = false)
+    private String usuarioNomeNoEvento;
+
     private UUID clienteId;
 
     @Column(nullable = false)
@@ -62,6 +65,9 @@ public class Venda extends RegistroEmpresa {
 
     private UUID canceladaPor;
 
+    @Column(length = 120)
+    private String canceladaPorNomeNoEvento;
+
     @Version
     @Column(nullable = false)
     private long version;
@@ -75,8 +81,14 @@ public class Venda extends RegistroEmpresa {
 
     public Venda(UUID empresaId, UUID usuarioId, UUID clienteId, Canal canal, Instant dataVenda, String chaveIdempotencia,
             String payloadHash) {
+        this(empresaId, usuarioId, clienteId, canal, dataVenda, chaveIdempotencia, payloadHash, null);
+    }
+
+    public Venda(UUID empresaId, UUID usuarioId, UUID clienteId, Canal canal, Instant dataVenda, String chaveIdempotencia,
+            String payloadHash, String usuarioNome) {
         super(empresaId);
         this.usuarioId = usuarioId;
+        this.usuarioNomeNoEvento = usuarioNome;
         this.clienteId = clienteId;
         this.canal = canal;
         this.dataVenda = dataVenda;
@@ -95,6 +107,10 @@ public class Venda extends RegistroEmpresa {
     }
 
     public void cancelar(String motivo, Instant instante, UUID autor) {
+        cancelar(motivo, instante, autor, null);
+    }
+
+    public void cancelar(String motivo, Instant instante, UUID autor, String autorNome) {
         if (status == StatusVenda.CANCELADA) {
             return;
         }
@@ -102,7 +118,12 @@ public class Venda extends RegistroEmpresa {
         motivoCancelamento = motivo;
         canceladaEm = instante;
         canceladaPor = autor;
+        canceladaPorNomeNoEvento = autorNome;
         auditar(autor);
+    }
+
+    public String getUsuarioNomeNoEvento() {
+        return usuarioNomeNoEvento;
     }
 
     public UUID getUsuarioId() {
@@ -155,5 +176,9 @@ public class Venda extends RegistroEmpresa {
 
     public List<ItemVenda> getItens() {
         return Collections.unmodifiableList(itens);
+    }
+
+    public String getCanceladaPorNomeNoEvento() {
+        return canceladaPorNomeNoEvento;
     }
 }

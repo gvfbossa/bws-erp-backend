@@ -262,7 +262,7 @@ class PostgresQueryMeasurementIT extends PostgresIntegrationTestSupport {
         }
         iniciarMedicao();
         var plano = tx.execute(status -> estoque.alocar(admin, Map.of(produtoId,
-                new Pedido(50, null))));
+                new Pedido(50, new BigDecimal("12.34")))));
         assertThat(plano).hasSize(17);
         assertThat(statistics.getPrepareStatementCount()).isEqualTo(2);
         registrar("alocacao-fefo-40-lotes", 40, 2);

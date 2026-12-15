@@ -64,7 +64,8 @@ public class RecebimentosService {
 
     public static View view(Pagamento p) {
         return new View(p.getId(), p.getVendaId(), p.getUsuarioId(), p.getValor(), p.getForma(), p.getRecebidoEm(),
-                p.getStatus(), p.getMotivoEstorno(), p.getEstornadoEm(), p.getEstornadoPor());
+                p.getStatus(), p.getMotivoEstorno(), p.getEstornadoEm(), p.getEstornadoPor(),
+                p.getUsuarioNomeNoEvento(), p.getEstornadoPorNomeNoEvento());
     }
 
     public Resumo resumo(UUID empresaId, UUID venda, BigDecimal total) {
@@ -93,6 +94,12 @@ public class RecebimentosService {
     @Transactional(propagation = Propagation.MANDATORY)
     public Resultado<View> receber(UUID venda, BigDecimal total, boolean confirmada, boolean clienteIdentificado,
             Operador op, String chave, Criar d) {
+        return receber(venda, total, confirmada, clienteIdentificado, op, chave, d, null);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Resultado<View> receber(UUID venda, BigDecimal total, boolean confirmada, boolean clienteIdentificado,
+            Operador op, String chave, Criar d, String nomeOperador) {
         Idempotencia.chave(chave);
         var repetido = repeticao(venda, op, chave, d);
         if (repetido.isPresent()) {
@@ -110,12 +117,18 @@ public class RecebimentosService {
             throw RegraException.conflito("CLIENTE_OBRIGATORIO",
                     "Venda sem pagamento integral exige cliente identificado.");
         }
-        var pagamento = new Pagamento(op.empresaId(), venda, op.id(), valor, d.forma(), clock.instant(), chave, hash(d));
+        var pagamento = new Pagamento(op.empresaId(), venda, op.id(), valor, d.forma(), clock.instant(), chave,
+                hash(d), nomeOperador);
         return new Resultado<>(view(repo.saveAndFlush(pagamento)), false);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public View estornar(UUID venda, UUID id, Operador op, String motivo) {
+        return estornar(venda, id, op, motivo, null);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public View estornar(UUID venda, UUID id, Operador op, String motivo, String nomeOperador) {
         op.exigirAdmin();
         if (motivo == null || motivo.isBlank()) {
             throw RegraException.validacao("MOTIVO_OBRIGATORIO", "Informe o motivo.");
@@ -125,7 +138,7 @@ public class RecebimentosService {
         if (p.getStatus() == StatusPagamento.ESTORNADO) {
             return view(p);
         }
-        p.estornar(motivo.strip(), clock.instant(), op.id());
+        p.estornar(motivo.strip(), clock.instant(), op.id(), nomeOperador);
         return view(p);
     }
 }

@@ -44,10 +44,10 @@ class PostgresFlywayIT extends PostgresIntegrationTestSupport {
 
     @Test
     void migrationsAplicamNoBancoVazioReiniciamSemReaplicarEProibemClean() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("3");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("4");
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class))
-                .isEqualTo(3);
+                .isEqualTo(4);
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         assertThat(environment.getProperty("spring.flyway.clean-disabled", Boolean.class)).isTrue();
         assertThat(environment.getProperty("spring.jpa.open-in-view", Boolean.class)).isFalse();
@@ -181,13 +181,18 @@ class PostgresFlywayIT extends PostgresIntegrationTestSupport {
             var tabelas = List.of("usuario", "produto", "cliente", "lote", "venda", "item_venda", "pagamento",
                     "mov_estoque", "sessao", "refresh_token");
             var assinaturas = tabelas.stream().map(tabela -> assinatura(legado, tabela)).toList();
-            assertThat(configurarFlyway(url).load().migrate().migrationsExecuted).isEqualTo(1);
+            assertThat(configurarFlyway(url).target("3").load().migrate().migrationsExecuted).isEqualTo(1);
             assertThat(tabelas.stream().map(tabela -> assinatura(legado, tabela)).toList()).isEqualTo(assinaturas);
             for (String tabela : tabelas) {
                 assertThat(legado.queryForList("select distinct empresa_id from " + tabela, UUID.class))
                         .containsExactly(ID_INICIAL);
             }
             assertThat(legado.queryForList("select id from empresa where ativo", UUID.class)).containsExactly(ID_INICIAL);
+            assertThat(configurarFlyway(url).load().migrate().migrationsExecuted).isEqualTo(1);
+            assertThat(legado.queryForObject("select usuario_nome_no_evento from venda where id = ? and empresa_id = ?",
+                    String.class, venda, ID_INICIAL)).isNull();
+            assertThat(legado.queryForObject("select count(*) from operacao_comercial where empresa_id = ?",
+                    Integer.class, ID_INICIAL)).isZero();
             try (var context = reiniciarAplicacao(url)) {
                 var auth = context.getBean(AuthService.class);
                 assertThat(auth.autenticar(usuario, sessao).getEmpresaId()).isEqualTo(ID_INICIAL);

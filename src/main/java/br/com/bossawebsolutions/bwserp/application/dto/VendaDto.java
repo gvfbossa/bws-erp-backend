@@ -25,11 +25,11 @@ public final class VendaDto {
 
     @Schema(name = "VendaItem")
     public record Item(@NotNull UUID produtoId, @Schema(requiredMode = REQUIRED) @Min(1) int quantidade,
-            @DecimalMin("0.01") @Digits(integer = 17, fraction = 2) BigDecimal valorUnitario) {
+            @NotNull @DecimalMin("0.01") @Digits(integer = 17, fraction = 2) BigDecimal precoEsperado) {
     }
 
     @Schema(name = "VendaCriar",
-            example = "{\"clienteId\": \"00000000-0000-0000-0000-000000000003\", \"canal\": \"VENDA_DIRETA\", \"itens\": [{\"produtoId\": \"00000000-0000-0000-0000-000000000001\", \"quantidade\": 20}], \"pagamentoInicial\": {\"forma\": \"PIX\", \"valor\": 50.0}}")
+            example = "{\"clienteId\": \"00000000-0000-0000-0000-000000000003\", \"canal\": \"VENDA_DIRETA\", \"itens\": [{\"produtoId\": \"00000000-0000-0000-0000-000000000001\", \"quantidade\": 20, \"precoEsperado\": 2.50}], \"pagamentoInicial\": {\"forma\": \"PIX\", \"valor\": 50.0}}")
     public record Criar(UUID clienteId, @NotNull Canal canal,
             @NotEmpty @Size(max = 100) List<@NotNull @Valid Item> itens, @Valid PagamentoDto.Criar pagamentoInicial) {
     }
@@ -46,12 +46,13 @@ public final class VendaDto {
     @Schema(name = "VendaView")
     public record View(UUID id, UUID usuarioId, UUID clienteId, Instant dataVenda, Canal canal, StatusVenda status,
             BigDecimal valorTotal, List<ItemView> itens, PagamentoDto.Resumo financeiro, String motivoCancelamento,
-            Instant canceladaEm, UUID canceladaPor) {
+            Instant canceladaEm, UUID canceladaPor, String usuarioNomeNoEvento, String canceladaPorNomeNoEvento) {
     }
 
     @Schema(name = "VendaLista")
     public record Lista(UUID id, UUID usuarioId, UUID clienteId, Instant dataVenda, Canal canal, StatusVenda status,
-            BigDecimal valorTotal, BigDecimal totalPago, BigDecimal saldoAReceber, StatusFinanceiro statusFinanceiro) {
+            BigDecimal valorTotal, BigDecimal totalPago, BigDecimal saldoAReceber, StatusFinanceiro statusFinanceiro,
+            String usuarioNomeNoEvento) {
     }
 
     @Schema(name = "ComercialIndicadores")

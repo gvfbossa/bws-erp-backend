@@ -8,5 +8,7 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
 public interface ClienteRepository extends JpaRepository<Cliente, UUID>, JpaSpecificationExecutor<Cliente> {
 
+    boolean existsByEmpresaIdAndId(UUID empresaId, UUID id);
+
     Optional<Cliente> findByIdAndEmpresaId(UUID id, UUID empresaId);
 }

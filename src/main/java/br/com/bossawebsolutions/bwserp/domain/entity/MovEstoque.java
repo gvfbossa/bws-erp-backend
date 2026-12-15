@@ -32,6 +32,9 @@ public class MovEstoque extends RegistroEmpresa {
     @Column(nullable = false)
     private UUID usuarioId;
 
+    @Column(length = 120, updatable = false)
+    private String usuarioNomeNoEvento;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private Movimento tipo;
@@ -47,10 +50,16 @@ public class MovEstoque extends RegistroEmpresa {
 
     public MovEstoque(Lote lote, UUID itemVendaId, UUID usuarioId, Movimento tipo, int deltaQuantidade, String motivo,
             Instant criadoEm) {
+        this(lote, itemVendaId, usuarioId, tipo, deltaQuantidade, motivo, criadoEm, null);
+    }
+
+    public MovEstoque(Lote lote, UUID itemVendaId, UUID usuarioId, Movimento tipo, int deltaQuantidade, String motivo,
+            Instant criadoEm, String usuarioNome) {
         super(lote.getEmpresaId(), criadoEm);
         this.lote = lote;
         this.itemVendaId = itemVendaId;
         this.usuarioId = usuarioId;
+        this.usuarioNomeNoEvento = usuarioNome;
         this.tipo = tipo;
         this.deltaQuantidade = deltaQuantidade;
         this.motivo = motivo;
@@ -63,6 +72,10 @@ public class MovEstoque extends RegistroEmpresa {
 
     public UUID getItemVendaId() {
         return itemVendaId;
+    }
+
+    public String getUsuarioNomeNoEvento() {
+        return usuarioNomeNoEvento;
     }
 
     public UUID getUsuarioId() {

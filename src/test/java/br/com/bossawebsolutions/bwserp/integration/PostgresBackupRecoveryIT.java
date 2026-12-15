@@ -111,7 +111,7 @@ class PostgresBackupRecoveryIT extends PostgresIntegrationTestSupport {
             assertThat(clienteNovo.statusCode()).isEqualTo(201);
             String newClientId = restored.getBean(JsonMapper.class).readTree(clienteNovo.body()).path("id").asString();
             String newSaleBody = "{\"clienteId\":\"" + newClientId + "\",\"canal\":\"VENDA_DIRETA\","
-                    + "\"itens\":[{\"produtoId\":\"" + snapshot.productId() + "\",\"quantidade\":1}],"
+                    + "\"itens\":[{\"produtoId\":\"" + snapshot.productId() + "\",\"quantidade\":1,\"precoEsperado\":99.00}],"
                     + "\"pagamentoInicial\":{\"forma\":\"PIX\",\"valor\":99.00}}";
             var newSale = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create("http://localhost:" + port
                     + "/api/v1/vendas")).header("Authorization", "Bearer " + accessToken)
@@ -162,19 +162,19 @@ class PostgresBackupRecoveryIT extends PostgresIntegrationTestSupport {
                 null, new BigDecimal("20.00"), 10));
 
         var partial = sales.criar(new Operador(seller.id(), ID_INICIAL, Perfil.VENDEDOR), "restore-partial-" + UUID.randomUUID(), new VendaDto.Criar(customer.id(),
-                Canal.VENDA_DIRETA, List.of(new VendaDto.Item(product.id(), 2, null)),
+                Canal.VENDA_DIRETA, List.of(new VendaDto.Item(product.id(), 2, new BigDecimal("50.00"))),
                 new PagamentoDto.Criar(Forma.PIX, new BigDecimal("20.00")))).valor();
         var laterPayment = sales.receber(admin, partial.id(), "restore-later-" + UUID.randomUUID(),
                 new PagamentoDto.Criar(Forma.PIX, new BigDecimal("30.00"))).valor();
         sales.estornar(admin, partial.id(), laterPayment.id(), "Estorno sintético parcial");
 
         var canceled = sales.criar(admin, "restore-canceled-" + UUID.randomUUID(), new VendaDto.Criar(customer.id(),
-                Canal.VENDA_DIRETA, List.of(new VendaDto.Item(product.id(), 1, null)), null)).valor();
+                Canal.VENDA_DIRETA, List.of(new VendaDto.Item(product.id(), 1, new BigDecimal("50.00"))), null)).valor();
         sales.cancelar(admin, canceled.id(), "Cancelamento sintético");
 
         var paidThenCanceled = sales.criar(admin, "restore-reversed-" + UUID.randomUUID(),
                 new VendaDto.Criar(customer.id(), Canal.VENDA_DIRETA,
-                        List.of(new VendaDto.Item(product.id(), 1, null)),
+                        List.of(new VendaDto.Item(product.id(), 1, new BigDecimal("50.00"))),
                         new PagamentoDto.Criar(Forma.DINHEIRO, new BigDecimal("50.00")))).valor();
         UUID initialPaymentId = paidThenCanceled.financeiro().pagamentos().getFirst().id();
         sales.estornar(admin, paidThenCanceled.id(), initialPaymentId, "Estorno sintético integral");
@@ -220,19 +220,19 @@ class PostgresBackupRecoveryIT extends PostgresIntegrationTestSupport {
         assertThat(jdbc.queryForObject("select sum(delta_quantidade) from mov_estoque where lote_id in "
                 + "(select id from lote where produto_id=?)", Long.class, expected.productId())).isEqualTo(8L);
         assertThat(jdbc.queryForObject("select count(*) from pg_constraint where connamespace='public'::regnamespace "
-                + "and contype='f'", Long.class)).isEqualTo(46L);
+                + "and contype='f'", Long.class)).isEqualTo(52L);
         assertThat(jdbc.queryForObject("select count(*) from pg_indexes where schemaname='public' "
-                + "and indexname like 'ix_%'", Long.class)).isEqualTo(38L);
+                + "and indexname like 'ix_%'", Long.class)).isEqualTo(39L);
         assertThat(jdbc.queryForObject("select count(*) from pg_constraint where connamespace='public'::regnamespace "
-                + "and contype='p' and conrelid <> 'flyway_schema_history'::regclass", Long.class)).isEqualTo(11L);
+                + "and contype='p' and conrelid <> 'flyway_schema_history'::regclass", Long.class)).isEqualTo(12L);
         assertThat(jdbc.queryForObject("select count(*) from pg_constraint where connamespace='public'::regnamespace "
                 + "and contype='u' and conrelid in (select oid from pg_class where relname in "
                 + "('usuario','cliente','produto','lote','venda','item_venda','pagamento','mov_estoque'))",
-                Long.class)).isEqualTo(12L);
+                Long.class)).isEqualTo(14L);
         assertThat(jdbc.queryForObject("select count(*) from pg_constraint where connamespace='public'::regnamespace "
                 + "and contype='c' and conrelid in (select oid from pg_class where relname in "
                 + "('usuario','cliente','produto','lote','venda','item_venda','pagamento','mov_estoque'))",
-                Long.class)).isEqualTo(35L);
+                Long.class)).isEqualTo(37L);
         var admin = context.getBean(UsuarioRepository.class).findByEmail(expected.adminEmail()).orElseThrow();
         assertThat(admin.getId()).isEqualTo(expected.adminId());
         assertThat(admin.getSenhaHash().equals(expected.adminHash())).withFailMessage(
@@ -324,7 +324,7 @@ class PostgresBackupRecoveryIT extends PostgresIntegrationTestSupport {
     private Map<String, String> dataDigests(JdbcTemplate jdbc) {
         var digests = new LinkedHashMap<String, String>();
         for (String table : List.of("empresa", "usuario", "cliente", "produto", "lote", "venda", "item_venda", "pagamento",
-                "mov_estoque", "sessao", "refresh_token", "flyway_schema_history")) {
+                "mov_estoque", "sessao", "refresh_token", "operacao_comercial", "flyway_schema_history")) {
             String order = table.equals("flyway_schema_history") ? "installed_rank" : "id";
             digests.put(table, jdbc.queryForObject("select md5(coalesce(jsonb_agg(to_jsonb(t) order by "
                     + order + ")::text,'')) from " + table + " t", String.class));

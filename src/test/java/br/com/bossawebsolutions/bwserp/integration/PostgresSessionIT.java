@@ -123,7 +123,7 @@ class PostgresSessionIT extends PostgresIntegrationTestSupport {
         var usuario = criar(Perfil.VENDEDOR);
         var sessao = login(usuario);
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class))
-                .isEqualTo(3);
+                .isEqualTo(4);
         assertThat(jdbc.queryForObject("select digest from refresh_token where sessao_id = ?", String.class,
                 sid(sessao))).isEqualTo(AuthService.digest(sessao.refreshToken()));
         assertThat(jdbc.queryForObject("select expira_em = created_at + interval '24 hours' from sessao where id = ?",

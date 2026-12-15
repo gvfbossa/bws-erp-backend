@@ -24,7 +24,8 @@ public final class PagamentoDto {
 
     @Schema(name = "PagamentoView")
     public record View(UUID id, UUID vendaId, UUID usuarioId, BigDecimal valor, Forma forma, Instant recebidoEm,
-            StatusPagamento status, String motivoEstorno, Instant estornadoEm, UUID estornadoPor) {
+            StatusPagamento status, String motivoEstorno, Instant estornadoEm, UUID estornadoPor,
+            String usuarioNomeNoEvento, String estornadoPorNomeNoEvento) {
     }
 
     @Schema(name = "PagamentoResumo")

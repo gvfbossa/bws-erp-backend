@@ -39,7 +39,11 @@ public final class EstoqueDto {
 
     @Schema(name = "EstoqueMovimentoView")
     public record MovimentoView(UUID id, UUID loteId, UUID itemVendaId, UUID usuarioId, Movimento tipo,
-            int deltaQuantidade, String motivo, Instant criadoEm) {
+            int deltaQuantidade, String motivo, Instant criadoEm, String usuarioNomeNoEvento) {
+    }
+
+    @Schema(name = "EstoqueMovimentoRegistrado")
+    public record MovimentoRegistrado(MovimentoView movimento, LoteView loteAposOperacao) {
     }
 
     @Schema(name = "EstoqueSaldo")
@@ -47,7 +51,7 @@ public final class EstoqueDto {
     }
 
     @Schema(name = "EstoquePedido")
-    public record Pedido(int quantidade, BigDecimal valorUnitario) {
+    public record Pedido(int quantidade, BigDecimal precoEsperado) {
     }
 
     @Schema(name = "EstoqueAlocacao")

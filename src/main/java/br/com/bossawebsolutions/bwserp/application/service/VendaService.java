@@ -7,6 +7,7 @@ import br.com.bossawebsolutions.bwserp.application.dto.Pagina;
 import br.com.bossawebsolutions.bwserp.application.dto.Resultado;
 import br.com.bossawebsolutions.bwserp.application.dto.VendaDto.Criar;
 import br.com.bossawebsolutions.bwserp.application.dto.VendaDto.Indicadores;
+import br.com.bossawebsolutions.bwserp.application.dto.VendaDto.Item;
 import br.com.bossawebsolutions.bwserp.application.dto.VendaDto.ItemView;
 import br.com.bossawebsolutions.bwserp.application.dto.VendaDto.Lista;
 import br.com.bossawebsolutions.bwserp.application.dto.VendaDto.View;
@@ -32,8 +33,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
@@ -62,7 +63,6 @@ public class VendaService {
         this.recebimentos = recebimentos;
         this.clock = clock;
         tx = new TransactionTemplate(tm);
-        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     private Map<UUID, Pedido> agrupar(Criar d) {
@@ -71,9 +71,9 @@ public class VendaService {
             if (i.quantidade() <= 0) {
                 throw RegraException.validacao("QUANTIDADE_INVALIDA", "Quantidade deve ser positiva.");
             }
-            var preco = i.valorUnitario() == null ? null : Valores.dinheiro(i.valorUnitario(), false);
+            var preco = Valores.dinheiro(i.precoEsperado(), false);
             var anterior = pedidos.get(i.produtoId());
-            if (anterior != null && !Objects.equals(anterior.valorUnitario(), preco)) {
+            if (anterior != null && !Objects.equals(anterior.precoEsperado(), preco)) {
                 throw RegraException.validacao("PRECOS_DIVERGENTES",
                         "Itens do mesmo produto devem usar o mesmo preço.");
             }
@@ -83,35 +83,66 @@ public class VendaService {
         return pedidos;
     }
 
-    private String hash(Criar d, Map<UUID, Pedido> itens) {
+    private String hash(Criar d, Map<UUID, Pedido> itens, boolean legadoCatalogo) {
         StringBuilder s = new StringBuilder().append(d.clienteId()).append('|').append(d.canal());
         itens.forEach((id, p) -> s.append('|').append(id).append(':').append(p.quantidade()).append(':')
-                .append(p.valorUnitario() == null ? "catalogo" : p.valorUnitario().toPlainString()));
+                .append(legadoCatalogo ? "catalogo" : p.precoEsperado().toPlainString()));
         if (d.pagamentoInicial() != null) {
             s.append("|pagamento:").append(recebimentos.hash(d.pagamentoInicial()));
         }
         return Idempotencia.resumo(s.toString());
     }
 
+    Criar normalizar(Criar d) {
+        var itens = agrupar(d).entrySet().stream()
+                .map(e -> new Item(e.getKey(), e.getValue().quantidade(), e.getValue().precoEsperado())).toList();
+        var inicial = d.pagamentoInicial();
+        return new Criar(d.clienteId(), d.canal(), itens, inicial == null ? null
+                : new PagamentoDto.Criar(inicial.forma(), Valores.dinheiro(inicial.valor(), false)));
+    }
+
+    private void compararVenda(Venda original, Criar d, Map<UUID, Pedido> pedidos, String resumo) {
+        if (original.getPayloadHash().equals(hash(d, pedidos, true)) && original.getItens().stream().allMatch(i -> {
+            var pedido = pedidos.get(i.getProdutoId());
+            return pedido != null && i.getValorUnitario().compareTo(pedido.precoEsperado()) == 0;
+        })) {
+            return;
+        }
+        Idempotencia.comparar(original.getPayloadHash(), resumo);
+    }
+
+    void validarChaveExistente(Operador op, String chave, Criar d) {
+        repo.findByEmpresaIdAndUsuarioIdAndChaveIdempotencia(op.empresaId(), op.id(), chave).ifPresent(original -> {
+            var pedidos = agrupar(d);
+            compararVenda(original, d, pedidos, hash(d, pedidos, false));
+        });
+    }
+
+    void validarChaveExistente(Operador op, UUID venda, String chave, PagamentoDto.Criar d) {
+        recebimentos.repeticao(venda, op, chave, d);
+    }
+
     public Resultado<View> criar(Operador op, String key, Criar d) {
         String chave = Idempotencia.chave(key);
         var pedidos = agrupar(d);
-        String resumo = hash(d, pedidos);
+        String resumo = hash(d, pedidos, false);
+        boolean transacaoExterna = TransactionSynchronizationManager.isActualTransactionActive();
         try {
             return tx.execute(status -> {
                 // Serializa as chaves por usuário antes de consultar; a constraint é a última defesa.
-                usuarios.bloquearOperador(op);
+                String nomeOperador = usuarios.bloquearOperador(op);
                 var anterior = repo.findByEmpresaIdAndUsuarioIdAndChaveIdempotencia(
                         op.empresaId(), op.id(), chave);
                 if (anterior.isPresent()) {
-                    Idempotencia.comparar(anterior.get().getPayloadHash(), resumo);
+                    compararVenda(anterior.get(), d, pedidos, resumo);
                     return new Resultado<>(view(anterior.get()), true);
                 }
                 if (d.clienteId() != null && !clientes.obter(op, d.clienteId()).isAtivo()) {
                     throw RegraException.conflito("CLIENTE_INATIVO", "Cliente inativo.");
                 }
                 var alocacoes = estoque.alocar(op, pedidos);
-                var v = new Venda(op.empresaId(), op.id(), d.clienteId(), d.canal(), clock.instant(), chave, resumo);
+                var v = new Venda(op.empresaId(), op.id(), d.clienteId(), d.canal(), clock.instant(), chave, resumo,
+                        nomeOperador);
                 for (var a : alocacoes) {
                     var i = new ItemVenda(a.itemId(), v, a.produtoId(), a.loteId(), a.quantidade(), a.valorUnitario(),
                             a.custoUnitario(), op.id());
@@ -130,19 +161,23 @@ public class VendaService {
                             "Venda sem pagamento integral exige cliente identificado.");
                 }
                 repo.saveAndFlush(v);
-                estoque.baixar(op, alocacoes);
+                estoque.baixar(op, alocacoes, nomeOperador);
                 if (d.pagamentoInicial() != null) {
                     recebimentos.receber(v.getId(), v.getValorTotal(), true, v.getClienteId() != null, op,
-                            "inicial:" + v.getId(), d.pagamentoInicial());
+                            "inicial:" + v.getId(), d.pagamentoInicial(), nomeOperador);
                 }
                 return new Resultado<>(view(v), false);
             });
         } catch (DataIntegrityViolationException e) {
+            if (transacaoExterna) {
+                throw e;
+            }
             // Nova transação: a tentativa que violou a constraint já foi revertida.
             return tx.execute(status -> {
                 var original = repo.findByEmpresaIdAndUsuarioIdAndChaveIdempotencia(
-                        op.empresaId(), op.id(), chave).orElseThrow(() -> RegraException.conflito("CONFLITO", "Conflito ao registrar venda."));
-                Idempotencia.comparar(original.getPayloadHash(), resumo);
+                        op.empresaId(), op.id(), chave)
+                        .orElseThrow(() -> RegraException.conflito("CONFLITO", "Conflito ao registrar venda."));
+                compararVenda(original, d, pedidos, resumo);
                 return new Resultado<>(view(original), true);
             });
         }
@@ -165,7 +200,8 @@ public class VendaService {
         return new View(v.getId(), v.getUsuarioId(), v.getClienteId(), v.getDataVenda(), v.getCanal(), v.getStatus(),
                 v.getValorTotal(), v.getItens().stream().map(i -> new ItemView(i.getId(), i.getProdutoId(),
                 i.getLoteId(), i.getQuantidade(), i.getValorUnitario(), i.getCustoUnitarioSnapshot())).toList(),
-                financeiro(v), v.getMotivoCancelamento(), v.getCanceladaEm(), v.getCanceladaPor());
+                financeiro(v), v.getMotivoCancelamento(), v.getCanceladaEm(), v.getCanceladaPor(),
+                v.getUsuarioNomeNoEvento(), v.getCanceladaPorNomeNoEvento());
     }
 
     @Transactional(readOnly = true)
@@ -207,20 +243,25 @@ public class VendaService {
             var saldo = v.getStatus() == StatusVenda.CANCELADA ? Valores.ZERO : v.getValorTotal().subtract(pago);
             return new Lista(v.getId(), v.getUsuarioId(), v.getClienteId(), v.getDataVenda(), v.getCanal(),
                     v.getStatus(), v.getValorTotal(), pago, saldo, RecebimentosService.statusFinanceiro(pago,
-                    v.getValorTotal()));
+                    v.getValorTotal()), v.getUsuarioNomeNoEvento());
         }));
     }
 
     public Resultado<PagamentoDto.View> receber(Operador op, UUID id, String key, PagamentoDto.Criar d) {
         String chave = Idempotencia.chave(key);
+        boolean transacaoExterna = TransactionSynchronizationManager.isActualTransactionActive();
         try {
             return tx.execute(status -> {
-                usuarios.bloquearOperador(op);
+                String nomeOperador = usuarios.bloquearOperador(op);
                 var venda = obter(op, id, true);
                 return recebimentos.receber(venda.getId(), venda.getValorTotal(),
-                        venda.getStatus() == StatusVenda.CONFIRMADA, venda.getClienteId() != null, op, chave, d);
+                        venda.getStatus() == StatusVenda.CONFIRMADA, venda.getClienteId() != null, op, chave, d,
+                        nomeOperador);
             });
         } catch (DataIntegrityViolationException e) {
+            if (transacaoExterna) {
+                throw e;
+            }
             return tx.execute(status -> {
                 var venda = obter(op, id, true);
                 var original = recebimentos.repeticao(venda.getId(), op, chave, d)
@@ -233,9 +274,9 @@ public class VendaService {
     public PagamentoDto.View estornar(Operador op, UUID id, UUID pagamento, String motivo) {
         op.exigirAdmin();
         return tx.execute(status -> {
-            usuarios.bloquearOperador(op);
+            String nomeOperador = usuarios.bloquearOperador(op);
             var v = obter(op, id, true);
-            return recebimentos.estornar(v.getId(), pagamento, op, motivo);
+            return recebimentos.estornar(v.getId(), pagamento, op, motivo, nomeOperador);
         });
     }
 
@@ -245,7 +286,7 @@ public class VendaService {
             throw RegraException.validacao("MOTIVO_OBRIGATORIO", "Informe o motivo.");
         }
         return tx.execute(status -> {
-            usuarios.bloquearOperador(op);
+            String nomeOperador = usuarios.bloquearOperador(op);
             var v = obter(op, id, true);
             if (v.getStatus() == StatusVenda.CANCELADA) {
                 return view(v);
@@ -254,8 +295,8 @@ public class VendaService {
                 throw RegraException.conflito("VENDA_COM_PAGAMENTOS", "Estorne os pagamentos antes do cancelamento.");
             }
             estoque.devolver(op, v.getItens().stream().map(i -> new Devolucao(i.getId(), i.getLoteId(),
-                    i.getQuantidade())).toList(), motivo.strip());
-            v.cancelar(motivo.strip(), clock.instant(), op.id());
+                    i.getQuantidade())).toList(), motivo.strip(), nomeOperador);
+            v.cancelar(motivo.strip(), clock.instant(), op.id(), nomeOperador);
             return view(v);
         });
     }

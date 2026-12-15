@@ -91,7 +91,7 @@ class RecebimentosAnonimosTest {
     }
 
     private VendaDto.Criar pedido() {
-        return new VendaDto.Criar(null, Canal.VENDA_DIRETA, List.of(new VendaDto.Item(produto, 20, null)),
+        return new VendaDto.Criar(null, Canal.VENDA_DIRETA, List.of(new VendaDto.Item(produto, 20, new BigDecimal("6.00"))),
                 pagamento("120.00"));
     }
 
@@ -169,7 +169,7 @@ class RecebimentosAnonimosTest {
         assertThat(cancelada.status()).isEqualTo(StatusVenda.CANCELADA);
         assertThat(cancelada.financeiro().saldoAReceber()).isZero();
         assertThat(repetida.motivoCancelamento()).isEqualTo("Cancelamento sintético");
-        verify(estoque, times(1)).devolver(eq(admin), any(), eq("Cancelamento sintético"));
+        verify(estoque, times(1)).devolver(eq(admin), any(), eq("Cancelamento sintético"), any());
         verify(pagamentosRepo, never()).saveAndFlush(any());
     }
 
@@ -203,6 +203,6 @@ class RecebimentosAnonimosTest {
         assertThat(repetido.repetido()).isTrue();
         assertThat(repetido.valor().status()).isEqualTo(StatusPagamento.ESTORNADO);
         verify(pagamentosRepo, never()).saveAndFlush(any());
-        verify(estoque, times(1)).devolver(any(), any(), any());
+        verify(estoque, times(1)).devolver(any(), any(), any(), any());
     }
 }

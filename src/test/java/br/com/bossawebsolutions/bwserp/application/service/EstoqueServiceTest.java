@@ -70,7 +70,7 @@ class EstoqueServiceTest {
         when(lotes.bloquearProduto(p.getId(), ID_INICIAL)).thenReturn(List.of(semValidade, segundo, vencido, primeiro));
         when(lotes.bloquear(primeiro.getId(), ID_INICIAL)).thenReturn(Optional.of(primeiro));
         when(lotes.bloquear(segundo.getId(), ID_INICIAL)).thenReturn(Optional.of(segundo));
-        var alocados = service.alocar(admin, Map.of(p.getId(), new Pedido(12, null)));
+        var alocados = service.alocar(admin, Map.of(p.getId(), new Pedido(12, p.getPrecoVenda())));
         service.baixar(admin, alocados);
         assertThat(service.hoje()).isEqualTo(LocalDate.of(2026, 11, 26));
         assertThat(alocados).hasSize(2);
@@ -88,7 +88,7 @@ class EstoqueServiceTest {
     void faltaEstoqueNaoAplicaPlano() {
         var l = lote(10, null, "1.00");
         when(lotes.bloquearProduto(p.getId(), ID_INICIAL)).thenReturn(List.of(l));
-        assertThatThrownBy(() -> service.alocar(admin, Map.of(p.getId(), new Pedido(11, null))))
+        assertThatThrownBy(() -> service.alocar(admin, Map.of(p.getId(), new Pedido(11, p.getPrecoVenda()))))
                 .isInstanceOf(RegraException.class);
         assertThat(l.getSaldoAtual()).isEqualTo(10);
         verifyNoInteractions(movimentos);
@@ -101,7 +101,7 @@ class EstoqueServiceTest {
         EntidadesFixture.identificar(a, new UUID(0, 1));
         EntidadesFixture.identificar(b, new UUID(0, 2));
         when(lotes.bloquearProduto(p.getId(), ID_INICIAL)).thenReturn(List.of(b, a));
-        assertThat(service.alocar(admin, Map.of(p.getId(), new Pedido(1, null))).getFirst().loteId())
+        assertThat(service.alocar(admin, Map.of(p.getId(), new Pedido(1, p.getPrecoVenda()))).getFirst().loteId())
                 .isEqualTo(a.getId());
     }
 
@@ -112,7 +112,7 @@ class EstoqueServiceTest {
         when(lotes.produtoId(l.getId(), ID_INICIAL)).thenReturn(Optional.of(p.getId()));
         when(lotes.bloquear(l.getId(), ID_INICIAL)).thenReturn(Optional.of(l));
         service.entrada(admin, new Entrada(p.getId(), l.getCodigo(), null, l.getValidade(), l.getCustoUnitario(), 100));
-        var venda = service.alocar(admin, Map.of(p.getId(), new Pedido(20, null)));
+        var venda = service.alocar(admin, Map.of(p.getId(), new Pedido(20, p.getPrecoVenda())));
         service.baixar(admin, venda);
         service.ajustar(admin, new Ajuste(l.getId(), -2, "Perda sintética", Movimento.PERDA));
         assertThat(l.getSaldoAtual()).isEqualTo(78);
@@ -136,7 +136,7 @@ class EstoqueServiceTest {
     @Test
     void rejeitaInativoSaldoNegativoEPerdaPositiva() {
         p.atualizar(null, null, null, null, null, null, false, admin.id());
-        assertThatThrownBy(() -> service.alocar(admin, Map.of(p.getId(), new Pedido(1, null))))
+        assertThatThrownBy(() -> service.alocar(admin, Map.of(p.getId(), new Pedido(1, p.getPrecoVenda()))))
                 .isInstanceOf(RegraException.class);
         var l = lote(1, null, "1.00");
         assertThatThrownBy(() -> l.movimentar(-2, admin.id())).isInstanceOf(RegraException.class);
