@@ -15,13 +15,13 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "pagamento", uniqueConstraints = @UniqueConstraint(name = "uk_pagamento_idempotencia",
-        columnNames = { "venda_id", "usuario_id", "chave_idempotencia" }),
+        columnNames = { "empresa_id", "venda_id", "usuario_id", "chave_idempotencia" }),
         indexes = {
                 @Index(name = "ix_pagamento_venda_status", columnList = "venda_id,status"),
                 @Index(name = "ix_pagamento_venda_data", columnList = "venda_id,recebido_em,id"),
                 @Index(name = "ix_pagamento_usuario", columnList = "usuario_id")
         })
-public class Pagamento extends Registro {
+public class Pagamento extends RegistroEmpresa {
 
     @Column(nullable = false)
     private UUID vendaId;
@@ -59,8 +59,9 @@ public class Pagamento extends Registro {
     protected Pagamento() {
     }
 
-    public Pagamento(UUID vendaId, UUID usuarioId, BigDecimal valor, Forma forma, Instant recebidoEm,
+    public Pagamento(UUID empresaId, UUID vendaId, UUID usuarioId, BigDecimal valor, Forma forma, Instant recebidoEm,
             String chaveIdempotencia, String payloadHash) {
+        super(empresaId);
         this.vendaId = vendaId;
         this.usuarioId = usuarioId;
         this.valor = valor;

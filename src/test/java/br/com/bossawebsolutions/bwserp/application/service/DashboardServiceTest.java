@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.application.service;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
@@ -22,7 +23,7 @@ class DashboardServiceTest {
 
     DashboardService service = new DashboardService(vendas, estoque, clock, 10);
 
-    Operador op = new Operador(UUID.randomUUID(), Perfil.VENDEDOR);
+    Operador op = new Operador(UUID.randomUUID(), ID_INICIAL, Perfil.VENDEDOR);
 
     @Test
     void periodoLocalInclusivoEAlertas() {
@@ -30,9 +31,9 @@ class DashboardServiceTest {
         assertThat(v.inicio()).isEqualTo(LocalDate.of(2026, 11, 1));
         assertThat(v.fim()).isEqualTo(LocalDate.of(2026, 11, 26));
         verify(vendas).indicadores(op, Instant.parse("2026-11-01T03:00:00Z"), Instant.parse("2026-11-27T03:00:00Z"));
-        verify(estoque).baixos(10);
-        verify(estoque).alertas(true);
-        verify(estoque).alertas(false);
+        verify(estoque).baixos(op, 10);
+        verify(estoque).alertas(op, true);
+        verify(estoque).alertas(op, false);
     }
 
     @Test

@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.application.service;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import br.com.bossawebsolutions.bwserp.application.dto.EstoqueDto.Alocacao;
@@ -53,9 +54,9 @@ class RecebimentosAnonimosTest {
     private final VendaService vendas = new VendaService(vendasRepo, usuarios, mock(ClienteService.class), estoque,
             recebimentos, clock, tm);
 
-    private final Operador vendedor = new Operador(UUID.randomUUID(), Perfil.VENDEDOR);
+    private final Operador vendedor = new Operador(UUID.randomUUID(), ID_INICIAL, Perfil.VENDEDOR);
 
-    private final Operador admin = new Operador(UUID.randomUUID(), Perfil.ADMIN);
+    private final Operador admin = new Operador(UUID.randomUUID(), ID_INICIAL, Perfil.ADMIN);
 
     private final UUID produto = UUID.randomUUID();
 
@@ -69,18 +70,18 @@ class RecebimentosAnonimosTest {
         when(estoque.alocar(any(), any())).thenReturn(List.of(new Alocacao(UUID.randomUUID(), produto,
                 UUID.randomUUID(), 20, new BigDecimal("6.00"), new BigDecimal("2.00"))));
         when(vendasRepo.saveAndFlush(any())).thenAnswer(i -> venda = i.getArgument(0));
-        when(vendasRepo.bloquear(any())).thenAnswer(i -> Optional.of(venda));
-        when(vendasRepo.findByUsuarioIdAndChaveIdempotencia(any(), any())).thenAnswer(i -> Optional.ofNullable(venda));
-        when(pagamentosRepo.findByVendaIdOrderByRecebidoEmAscIdAsc(any())).thenReturn(pagamentos);
-        when(pagamentosRepo.totaisRecebidos(anyCollection()))
+        when(vendasRepo.bloquear(any(), eq(ID_INICIAL))).thenAnswer(i -> Optional.of(venda));
+        when(vendasRepo.findByEmpresaIdAndUsuarioIdAndChaveIdempotencia(eq(ID_INICIAL), any(), any())).thenAnswer(i -> Optional.ofNullable(venda));
+        when(pagamentosRepo.findByEmpresaIdAndVendaIdOrderByRecebidoEmAscIdAsc(eq(ID_INICIAL), any())).thenReturn(pagamentos);
+        when(pagamentosRepo.totaisRecebidos(eq(ID_INICIAL), anyCollection()))
                 .thenAnswer(i -> List.of(new TotalRecebidoProjection(venda.getId(), pagamentos.stream()
                 .filter(p -> p.getStatus() == StatusPagamento.RECEBIDO).map(p -> p.getValor())
                 .reduce(new BigDecimal("0.00"), BigDecimal::add))));
-        when(pagamentosRepo.findById(any())).thenAnswer(i -> pagamentos.stream().filter(p -> p.getId()
+        when(pagamentosRepo.findByIdAndEmpresaId(any(), eq(ID_INICIAL))).thenAnswer(i -> pagamentos.stream().filter(p -> p.getId()
                 .equals(i.getArgument(0))).findFirst());
-        when(pagamentosRepo.findByVendaIdAndUsuarioIdAndChaveIdempotencia(any(), any(), any()))
-                .thenAnswer(i -> pagamentos.stream().filter(p -> p.getVendaId().equals(i.getArgument(0))
-                && p.getUsuarioId().equals(i.getArgument(1)) && p.getChaveIdempotencia().equals(i.getArgument(2)))
+        when(pagamentosRepo.findByEmpresaIdAndVendaIdAndUsuarioIdAndChaveIdempotencia(eq(ID_INICIAL), any(), any(), any()))
+                .thenAnswer(i -> pagamentos.stream().filter(p -> p.getVendaId().equals(i.getArgument(1))
+                && p.getUsuarioId().equals(i.getArgument(2)) && p.getChaveIdempotencia().equals(i.getArgument(3)))
                 .findFirst());
         when(pagamentosRepo.saveAndFlush(any())).thenAnswer(i -> {
             Pagamento pagamento = i.getArgument(0);
@@ -102,7 +103,7 @@ class RecebimentosAnonimosTest {
         vendas.criar(vendedor, "venda-anonima", pedido());
         vendas.estornar(admin, venda.getId(), pagamentos.getFirst().getId(), "Correção sintética");
         assertThat(venda.getClienteId()).isNull();
-        assertThat(recebimentos.resumo(venda.getId(), venda.getValorTotal()).totalPago()).isZero();
+        assertThat(recebimentos.resumo(ID_INICIAL, venda.getId(), venda.getValorTotal()).totalPago()).isZero();
         clearInvocations(tm, usuarios, vendasRepo, pagamentosRepo);
     }
 
@@ -114,10 +115,10 @@ class RecebimentosAnonimosTest {
         var ordem = inOrder(tm, usuarios, vendasRepo, pagamentosRepo);
         ordem.verify(tm).getTransaction(any());
         ordem.verify(usuarios).bloquearOperador(vendedor);
-        ordem.verify(vendasRepo).bloquear(venda.getId());
-        ordem.verify(pagamentosRepo).findByVendaIdAndUsuarioIdAndChaveIdempotencia(venda.getId(), vendedor.id(),
+        ordem.verify(vendasRepo).bloquear(venda.getId(), ID_INICIAL);
+        ordem.verify(pagamentosRepo).findByEmpresaIdAndVendaIdAndUsuarioIdAndChaveIdempotencia(ID_INICIAL, venda.getId(), vendedor.id(),
                 "parcial");
-        ordem.verify(pagamentosRepo).totaisRecebidos(List.of(venda.getId()));
+        ordem.verify(pagamentosRepo).totaisRecebidos(ID_INICIAL, List.of(venda.getId()));
         ordem.verify(tm).rollback(any());
         verify(tm, never()).commit(any());
         verify(pagamentosRepo, never()).saveAndFlush(any());
@@ -133,7 +134,7 @@ class RecebimentosAnonimosTest {
         assertThat(criado.repetido()).isFalse();
         assertThat(repetido.repetido()).isTrue();
         assertThat(repetido.valor()).isEqualTo(criado.valor());
-        assertThat(recebimentos.resumo(venda.getId(), venda.getValorTotal()).status()).isEqualTo(StatusFinanceiro.PAGO);
+        assertThat(recebimentos.resumo(ID_INICIAL, venda.getId(), venda.getValorTotal()).status()).isEqualTo(StatusFinanceiro.PAGO);
         assertThat(pagamentos).hasSize(2);
         verify(pagamentosRepo, times(1)).saveAndFlush(any());
     }

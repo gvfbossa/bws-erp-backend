@@ -3,6 +3,7 @@ package br.com.bossawebsolutions.bwserp.domain.repository;
 import static org.assertj.core.api.Assertions.*;
 
 import br.com.bossawebsolutions.bwserp.domain.entity.Cliente;
+import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
 import br.com.bossawebsolutions.bwserp.domain.entity.ItemVenda;
 import br.com.bossawebsolutions.bwserp.domain.entity.Lote;
 import br.com.bossawebsolutions.bwserp.domain.entity.MovEstoque;
@@ -34,7 +35,7 @@ class MapeamentoTest {
                 .applySetting("hibernate.hbm2ddl.auto", "none").applySetting("hibernate.connection.provider_class",
                 SemConexao.class.getName()).applySetting("hibernate.physical_naming_strategy",
                 "org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy").build();
-        try (SessionFactory sf = new MetadataSources(registry).addAnnotatedClass(Usuario.class)
+        try (SessionFactory sf = new MetadataSources(registry).addAnnotatedClass(Empresa.class).addAnnotatedClass(Usuario.class)
                 .addAnnotatedClass(Produto.class).addAnnotatedClass(Cliente.class).addAnnotatedClass(Lote.class)
                 .addAnnotatedClass(MovEstoque.class).addAnnotatedClass(Venda.class).addAnnotatedClass(ItemVenda.class)
                 .addAnnotatedClass(Pagamento.class).addAnnotatedClass(Sessao.class)
@@ -43,7 +44,7 @@ class MapeamentoTest {
                 assertThat(sf.getMetamodel().entity(Cliente.class).getVersion(long.class).getName())
                         .isEqualTo("version");
                 // Proxies gerados pelo Hibernate devem ler o identificador sem SQL.
-                for (var entidade : new Class<?>[] { Usuario.class, Produto.class, Cliente.class, Lote.class,
+                for (var entidade : new Class<?>[] { Empresa.class, Usuario.class, Produto.class, Cliente.class, Lote.class,
                         MovEstoque.class, Venda.class, ItemVenda.class, Pagamento.class, Sessao.class, RefreshToken.class }) {
                     var id = UUID.randomUUID();
                     var proxy = (Registro) em.getReference(entidade, id);

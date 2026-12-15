@@ -20,7 +20,7 @@ import java.util.UUID;
         @Index(name = "ix_mov_item_lote", columnList = "item_venda_id,lote_id"),
         @Index(name = "ix_mov_usuario", columnList = "usuario_id")
 })
-public class MovEstoque extends Registro {
+public class MovEstoque extends RegistroEmpresa {
 
     @ManyToOne(optional = false)
     @JoinColumn(name = "lote_id", nullable = false,
@@ -47,7 +47,7 @@ public class MovEstoque extends Registro {
 
     public MovEstoque(Lote lote, UUID itemVendaId, UUID usuarioId, Movimento tipo, int deltaQuantidade, String motivo,
             Instant criadoEm) {
-        super(criadoEm);
+        super(lote.getEmpresaId(), criadoEm);
         this.lote = lote;
         this.itemVendaId = itemVendaId;
         this.usuarioId = usuarioId;

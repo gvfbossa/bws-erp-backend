@@ -54,6 +54,7 @@ bwserp:
   cors-origins: ${BWSERP_CORS_ORIGINS:}
   estoque-baixo: ${BWSERP_ESTOQUE_BAIXO:10}
   bootstrap:
+    empresa: ${BWSERP_EMPRESA_NOME:}
     nome: ${BWSERP_ADMIN_NOME:}
     email: ${BWSERP_ADMIN_EMAIL:}
     senha: ${BWSERP_ADMIN_SENHA:}

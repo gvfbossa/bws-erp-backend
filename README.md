@@ -25,8 +25,7 @@ Estado, evidências e retomada em
 [RELATORIO_FASE_04_BLOCO_05A.md](RELATORIO_FASE_04_BLOCO_05A.md).
 
 Monólito modular Java 21 / Spring Boot 4.2.0. Produto genérico da Bossa Web
-Solutions, inicialmente monoempresa. Nenhuma regra específica da empresa de
-validação foi incorporada. O Bloco 2.2 configura PostgreSQL local, migração e
+Solutions. O Bloco 04.2A acrescenta isolamento por empresa ao backend. O Bloco 2.2 configura PostgreSQL local, migração e
 bootstrap. Os Blocos 2.3A e 2.3B cobrem, respectivamente, integridade/JPA e
 concorrência/locks/idempotência em PostgreSQL descartável. O Bloco 2.4 encerrou
 a homologação técnica da Fase 2 no escopo exercitado: 368 testes isolados e
@@ -154,11 +153,12 @@ variáveis do processo; não carrega arquivos `.env` automaticamente.
 | BWSERP_JWT_SECRET | Base64 de pelo menos 32 bytes aleatórios; sem fallback |
 | BWSERP_CORS_ORIGINS | origens exatas separadas por vírgula; vazio nega CORS |
 | BWSERP_ESTOQUE_BAIXO | limite inclusivo não negativo; padrão 10 |
-| BWSERP_ADMIN_NOME / EMAIL / SENHA | bootstrap do primeiro ADMIN; exigidas apenas quando não existe ADMIN ativo |
+| BWSERP_EMPRESA_NOME | nome da empresa inicial, exigido em banco vazio |
+| BWSERP_ADMIN_NOME / EMAIL / SENHA | bootstrap da empresa inicial ativa, quando ela ainda não possui ADMIN ativo |
 
-Não existe usuário/senha padrão. O primeiro ADMIN é criado somente quando não
-há ADMIN ativo, após validação de DTO/senha, com BCrypt e lock advisory
-transacional PostgreSQL. Conta já existente nunca tem credenciais substituídas.
+O primeiro ADMIN da empresa inicial ativa é criado com BCrypt e lock advisory
+transacional após passar pela validação de cadastro. As contas existentes
+conservam suas credenciais.
 Não usar credenciais ou dados reais para validação.
 
 ## PostgreSQL local — Fase 2, Bloco 2.2
@@ -169,9 +169,9 @@ PostgreSQL 17, publica a porta configurada apenas em `127.0.0.1`, usa o projeto
 
 1. Copie `.env.example` para `.env`, ajuste `BWSERP_DB_PORT` e a porta na URL
    `BWSERP_DB_URL` para o mesmo valor, e informe usuário/senha locais sintéticos,
-   um `BWSERP_JWT_SECRET` Base64 com pelo menos 32 bytes, e os dados do primeiro
-   ADMIN (senha de 12–72 caracteres e no máximo 72 bytes UTF-8). Se a base já
-   tiver administrador ativo, as três variáveis ADMIN não são necessárias.
+   um `BWSERP_JWT_SECRET` Base64 com pelo menos 32 bytes e, em banco vazio,
+   o nome da empresa inicial. Configure o primeiro ADMIN se a empresa inicial
+   ativa ainda não tiver um. A senha deve ter 12–72 caracteres e até 72 bytes UTF-8.
 2. Restrinja o arquivo local: `chmod 600 .env`.
 3. Inicie somente o banco dedicado: `docker compose -p bwserp up -d postgres`.
    Aguarde `docker compose -p bwserp ps` indicar health `healthy`.
@@ -184,7 +184,7 @@ PostgreSQL 17, publica a porta configurada apenas em `127.0.0.1`, usa o projeto
    ./mvnw spring-boot:run
    ```
 
-   Flyway aplica a V1 antes dos runners; o Hibernate verifica o schema com
+   Flyway aplica as migrations pendentes antes dos runners; o Hibernate verifica o schema com
    `ddl-auto=validate`; só então o runner do bootstrap atua. Para encerrar sem
    remover dados, use `docker compose -p bwserp stop postgres`. `docker compose
    -p bwserp down` remove o container e mantém o volume nomeado. Não use `down
@@ -501,3 +501,20 @@ mesma origem. Cookies são Secure por padrão; para desenvolvimento HTTP local,
 Sem alteração automática de proxy, Compose ou infraestrutura. Flyway aplica V2;
 V1 continua intacta. Resultado e limitação do gate PostgreSQL em
 [RELATORIO_FASE_04_BLOCO_01A.md](RELATORIO_FASE_04_BLOCO_01A.md).
+
+## Multiempresa — Fase 04, Bloco 04.2A
+
+O backend usa um schema compartilhado. O usuário pertence a uma única empresa
+e autentica com email globalmente único. A sessão determina a empresa usada
+em todas as operações comerciais. Consulte [API_CONTRACT.md](API_CONTRACT.md).
+
+Para atualizar uma base V1/V2, faça backup verificável e pare todos os
+escritores da versão anterior antes do startup da nova versão. A V3 executa
+em uma transação e vincula os registros anteriores à empresa `Empresa inicial`,
+incluindo sessões e refresh. Em um banco vazio, informe `BWSERP_EMPRESA_NOME`
+e as variáveis do ADMIN inicial. Em uma base migrada com ADMIN ativo, o
+bootstrap preserva os dados e dispensa essas configurações. Em caso de falha
+da V3, investigue a transação antes de reexecutar. Para retornar ao binário
+anterior após a V3, use a cópia validada em um banco isolado e reconcilie
+qualquer escrita posterior. Saiba mais no
+[relatório do bloco](RELATORIO_FASE_04_BLOCO_02A.md).

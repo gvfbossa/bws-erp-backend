@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.application.service;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import br.com.bossawebsolutions.bwserp.application.dto.EstoqueDto.Ajuste;
@@ -43,14 +44,14 @@ class EstoqueServiceTest {
 
     EstoqueService service = new EstoqueService(lotes, movimentos, produtos, clock);
 
-    Operador admin = new Operador(UUID.randomUUID(), Perfil.ADMIN);
+    Operador admin = new Operador(UUID.randomUUID(), ID_INICIAL, Perfil.ADMIN);
 
     Produto p;
 
     @BeforeEach
     void setup() {
         p = EntidadesFixture.produto(true);
-        when(produtos.bloquear(p.getId())).thenReturn(p);
+        when(produtos.bloquear(admin, p.getId())).thenReturn(p);
         when(lotes.save(any())).thenAnswer(i -> i.getArgument(0));
     }
 
@@ -66,9 +67,9 @@ class EstoqueServiceTest {
         var primeiro = lote(8, LocalDate.of(2026, 11, 26), "2.00");
         var segundo = lote(10, LocalDate.of(2026, 11, 28), "3.00");
         var semValidade = lote(20, null, "4.00");
-        when(lotes.bloquearProduto(p.getId())).thenReturn(List.of(semValidade, segundo, vencido, primeiro));
-        when(lotes.bloquear(primeiro.getId())).thenReturn(Optional.of(primeiro));
-        when(lotes.bloquear(segundo.getId())).thenReturn(Optional.of(segundo));
+        when(lotes.bloquearProduto(p.getId(), ID_INICIAL)).thenReturn(List.of(semValidade, segundo, vencido, primeiro));
+        when(lotes.bloquear(primeiro.getId(), ID_INICIAL)).thenReturn(Optional.of(primeiro));
+        when(lotes.bloquear(segundo.getId(), ID_INICIAL)).thenReturn(Optional.of(segundo));
         var alocados = service.alocar(admin, Map.of(p.getId(), new Pedido(12, null)));
         service.baixar(admin, alocados);
         assertThat(service.hoje()).isEqualTo(LocalDate.of(2026, 11, 26));
@@ -86,7 +87,7 @@ class EstoqueServiceTest {
     @Test
     void faltaEstoqueNaoAplicaPlano() {
         var l = lote(10, null, "1.00");
-        when(lotes.bloquearProduto(p.getId())).thenReturn(List.of(l));
+        when(lotes.bloquearProduto(p.getId(), ID_INICIAL)).thenReturn(List.of(l));
         assertThatThrownBy(() -> service.alocar(admin, Map.of(p.getId(), new Pedido(11, null))))
                 .isInstanceOf(RegraException.class);
         assertThat(l.getSaldoAtual()).isEqualTo(10);
@@ -99,7 +100,7 @@ class EstoqueServiceTest {
         var b = lote(3, null, "1.00");
         EntidadesFixture.identificar(a, new UUID(0, 1));
         EntidadesFixture.identificar(b, new UUID(0, 2));
-        when(lotes.bloquearProduto(p.getId())).thenReturn(List.of(b, a));
+        when(lotes.bloquearProduto(p.getId(), ID_INICIAL)).thenReturn(List.of(b, a));
         assertThat(service.alocar(admin, Map.of(p.getId(), new Pedido(1, null))).getFirst().loteId())
                 .isEqualTo(a.getId());
     }
@@ -107,9 +108,9 @@ class EstoqueServiceTest {
     @Test
     void entradaVendaPerdaECancelamentoPreservamSaldo() {
         var l = lote(0, LocalDate.of(2026, 12, 1), "2.00");
-        when(lotes.bloquearProduto(p.getId())).thenReturn(List.of(l));
-        when(lotes.produtoId(l.getId())).thenReturn(Optional.of(p.getId()));
-        when(lotes.bloquear(l.getId())).thenReturn(Optional.of(l));
+        when(lotes.bloquearProduto(p.getId(), ID_INICIAL)).thenReturn(List.of(l));
+        when(lotes.produtoId(l.getId(), ID_INICIAL)).thenReturn(Optional.of(p.getId()));
+        when(lotes.bloquear(l.getId(), ID_INICIAL)).thenReturn(Optional.of(l));
         service.entrada(admin, new Entrada(p.getId(), l.getCodigo(), null, l.getValidade(), l.getCustoUnitario(), 100));
         var venda = service.alocar(admin, Map.of(p.getId(), new Pedido(20, null)));
         service.baixar(admin, venda);
@@ -126,7 +127,7 @@ class EstoqueServiceTest {
         assertThatThrownBy(() -> service.entrada(admin, new Entrada(p.getId(), "NOVO", null, null,
                 new BigDecimal("1.00"), 1))).isInstanceOf(RegraException.class);
         var l = lote(2, LocalDate.of(2026, 12, 1), "2.00");
-        when(lotes.bloquearProduto(p.getId())).thenReturn(List.of(l));
+        when(lotes.bloquearProduto(p.getId(), ID_INICIAL)).thenReturn(List.of(l));
         assertThatThrownBy(() -> service.entrada(admin, new Entrada(p.getId(), l.getCodigo(), null, l.getValidade(),
                 new BigDecimal("3.00"), 1))).isInstanceOf(RegraException.class);
         assertThat(l.getSaldoAtual()).isEqualTo(2);
@@ -146,7 +147,7 @@ class EstoqueServiceTest {
 
     @Test
     void vendedorNaoAlteraEstoque() {
-        assertThatThrownBy(() -> service.entrada(new Operador(UUID.randomUUID(), Perfil.VENDEDOR), null))
+        assertThatThrownBy(() -> service.entrada(new Operador(UUID.randomUUID(), ID_INICIAL, Perfil.VENDEDOR), null))
                 .isInstanceOf(RegraException.class);
         verifyNoInteractions(lotes, produtos, movimentos);
     }
@@ -155,15 +156,15 @@ class EstoqueServiceTest {
     void converteProjecaoSemPerderSaldoOuPaginacao() {
         var projection = new SaldoProjection(p.getId(), "Produto sintético", 12L, 5L);
         var page = PageRequest.of(1, 20);
-        when(lotes.saldos(eq(p.getId()), eq(service.hoje()), any())).thenReturn(new PageImpl<>(List.of(projection),
+        when(lotes.saldos(eq(ID_INICIAL), eq(p.getId()), eq(service.hoje()), any())).thenReturn(new PageImpl<>(List.of(projection),
                 page, 41));
-        var resultado = service.saldos(p.getId(), 1, 20);
+        var resultado = service.saldos(admin, p.getId(), 1, 20);
         assertThat(resultado.totalElements()).isEqualTo(41);
         assertThat(resultado.totalPages()).isEqualTo(3);
         assertThat(resultado.number()).isEqualTo(1);
         assertThat(resultado.size()).isEqualTo(20);
         assertThat(resultado.content().getFirst()).isEqualTo(new Saldo(p.getId(), "Produto sintético", 12L, 5L));
-        when(lotes.baixos(eq(service.hoje()), eq(10), any())).thenReturn(new PageImpl<>(List.of(projection)));
-        assertThat(service.baixos(10).content().getFirst()).isEqualTo(resultado.content().getFirst());
+        when(lotes.baixos(eq(ID_INICIAL), eq(service.hoje()), eq(10), any())).thenReturn(new PageImpl<>(List.of(projection)));
+        assertThat(service.baixos(admin, 10).content().getFirst()).isEqualTo(resultado.content().getFirst());
     }
 }

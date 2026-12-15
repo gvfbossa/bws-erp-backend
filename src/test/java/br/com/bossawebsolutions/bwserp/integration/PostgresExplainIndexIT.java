@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.integration;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
@@ -96,8 +97,8 @@ class PostgresExplainIndexIT extends PostgresIntegrationTestSupport {
         statement.executeUpdate("update pagamento set status='ESTORNADO', motivo_estorno='Correção benchmark', "
                 + "estornado_em=recebido_em+interval '1 day', estornado_por='" + operator + "' "
                 + "where substring(chave_idempotencia from 11)::int%10=0");
-        statement.executeUpdate("insert into mov_estoque (id,created_at,updated_at,created_by,updated_by,lote_id,"
-                + "item_venda_id,usuario_id,tipo,delta_quantidade,motivo) select " + idExpr("devolucao", "n")
+        statement.executeUpdate("insert into mov_estoque (empresa_id,id,created_at,updated_at,created_by,updated_by,lote_id,"
+                + "item_venda_id,usuario_id,tipo,delta_quantidade,motivo) select '" + ID_INICIAL + "'::uuid, " + idExpr("devolucao", "n")
                 + ",timestamp with time zone '2024-01-03 00:00Z'+(n%1000)*interval '1 day',now(),'" + operator
                 + "','" + operator + "'," + idExpr("lote", "((n-1)%100)*10+1") + "," + idExpr("item", "n")
                 + ",'" + operator + "','DEVOLUCAO',1,'Correção benchmark' from generate_series("
@@ -175,7 +176,7 @@ class PostgresExplainIndexIT extends PostgresIntegrationTestSupport {
                 foreignKeys++;
             }
         }
-        assertThat(foreignKeys).isEqualTo(28);
+        assertThat(foreignKeys).isEqualTo(46);
         evidence.append("volume=").append(volume).append(" matching operador/período=");
         try (ResultSet result = statement.executeQuery("select count(*) from venda where " + filter)) {
             result.next();
@@ -219,31 +220,33 @@ class PostgresExplainIndexIT extends PostgresIntegrationTestSupport {
     }
 
     private void insertOperator(Statement statement, UUID id) throws Exception {
-        statement.executeUpdate("insert into usuario (id,created_at,updated_at,nome,email,senha_hash,perfil,ativo) "
-                + "values ('" + id + "',now(),now(),'Operador sintético benchmark','" + id
+        statement.executeUpdate("insert into empresa (id, created_at, updated_at, nome, ativo) "
+                + "values ('" + ID_INICIAL + "', now(), now(), 'Empresa benchmark', true)");
+        statement.executeUpdate("insert into usuario (empresa_id,id,created_at,updated_at,nome,email,senha_hash,perfil,ativo) "
+                + "values ('" + ID_INICIAL + "','" + id + "',now(),now(),'Operador sintético benchmark','" + id
                 + "@benchmark.invalid','hash-sintetico','ADMIN',true)");
-        statement.executeUpdate("insert into usuario (id,created_at,updated_at,created_by,updated_by,nome,email,"
-                + "senha_hash,perfil,ativo) select " + idExpr("benchmark-user", "n") + ",now(),now(),'" + id
+        statement.executeUpdate("insert into usuario (empresa_id,id,created_at,updated_at,created_by,updated_by,nome,email,"
+                + "senha_hash,perfil,ativo) select '" + ID_INICIAL + "'::uuid, " + idExpr("benchmark-user", "n") + ",now(),now(),'" + id
                 + "','" + id + "','Vendedor benchmark '||n,'vendedor-'||n||'@benchmark.invalid',"
                 + "'hash-sintetico','VENDEDOR',true from generate_series(1,9) n");
     }
 
     private void insertCatalog(Statement statement, UUID operator) throws Exception {
-        statement.executeUpdate("insert into produto (id,created_at,updated_at,created_by,updated_by,sku,nome,"
-                + "preco_venda,perecivel,ativo) select " + idExpr("produto", "n") + ",now(),now(),'" + operator
+        statement.executeUpdate("insert into produto (empresa_id,id,created_at,updated_at,created_by,updated_by,sku,nome,"
+                + "preco_venda,perecivel,ativo) select '" + ID_INICIAL + "'::uuid, " + idExpr("produto", "n") + ",now(),now(),'" + operator
                 + "','" + operator + "','BENCH-'||n,'Produto Benchmark '||n,100.00,false,true "
                 + "from generate_series(1,100) n");
     }
 
     private void insertClients(Statement statement, UUID operator) throws Exception {
-        statement.executeUpdate("insert into cliente (id,created_at,updated_at,created_by,updated_by,nome,tipo,ativo,version) "
+        statement.executeUpdate("insert into cliente (empresa_id,id,created_at,updated_at,created_by,updated_by,nome,tipo,ativo,version) "
                 + "select " + idExpr("cliente", "n") + ",now(),now(),'" + operator + "','" + operator
                 + "','Cliente Benchmark '||n,'OUTRO',true,0 from generate_series(1,5000) n");
     }
 
     private void insertLots(Statement statement, UUID operator) throws Exception {
-        statement.executeUpdate("insert into lote (id,created_at,updated_at,created_by,updated_by,produto_id,codigo,"
-                + "fabricacao,validade,custo_unitario,saldo_atual,version) select " + idExpr("lote", "n")
+        statement.executeUpdate("insert into lote (empresa_id,id,created_at,updated_at,created_by,updated_by,produto_id,codigo,"
+                + "fabricacao,validade,custo_unitario,saldo_atual,version) select '" + ID_INICIAL + "'::uuid, " + idExpr("lote", "n")
                 + ",now(),now(),'" + operator + "','" + operator + "'," + idExpr("produto", "((n-1)/10+1)")
                 + ", 'BENCH-LOTE-'||(((n-1)/10)+1)||'-'||((n-1)%10+1), current_date-100, "
                 + "current_date+(n%400), 40.00, case when n%10=0 then 0 else 1000 end,0 "
@@ -251,33 +254,33 @@ class PostgresExplainIndexIT extends PostgresIntegrationTestSupport {
     }
 
     private void insertInitialMovements(Statement statement, UUID operator) throws Exception {
-        statement.executeUpdate("insert into mov_estoque (id,created_at,updated_at,created_by,updated_by,lote_id,"
-                + "usuario_id,tipo,delta_quantidade) select " + idExpr("entrada", "n")
+        statement.executeUpdate("insert into mov_estoque (empresa_id,id,created_at,updated_at,created_by,updated_by,lote_id,"
+                + "usuario_id,tipo,delta_quantidade) select '" + ID_INICIAL + "'::uuid, " + idExpr("entrada", "n")
                 + ",now(),now(),'" + operator + "','" + operator + "'," + idExpr("lote", "n") + ", '"
                 + operator + "','ENTRADA',1000 from generate_series(1,1000) n where n%10<>0");
     }
 
     private void insertSales(Statement statement, UUID operator, int first, int last) throws Exception {
-        statement.executeUpdate("insert into venda (id,created_at,updated_at,created_by,updated_by,usuario_id,cliente_id,"
-                + "data_venda,canal,status,valor_total,chave_idempotencia,payload_hash,version) select "
+        statement.executeUpdate("insert into venda (empresa_id,id,created_at,updated_at,created_by,updated_by,usuario_id,cliente_id,"
+                + "data_venda,canal,status,valor_total,chave_idempotencia,payload_hash,version) select '" + ID_INICIAL + "'::uuid, "
                 + idExpr("venda", "n") + ",timestamp with time zone '2024-01-01 00:00Z' + (n%1000)*interval '1 day',now(),'" + operator + "','" + operator + "',"
                 + ownerExpr("n", operator) + "," + idExpr("cliente", "((n-1)%5000+1)")
                 + ", timestamp with time zone '2024-01-01 00:00Z' + "
                 + "((n%1000)*interval '1 day'), 'VENDA_DIRETA','CONFIRMADA',100.00,'bench-'||n,repeat('a',64),0 "
                 + "from generate_series(" + first + "," + last + ") n");
-        statement.executeUpdate("insert into item_venda (id,created_at,updated_at,created_by,updated_by,venda_id,lote_id,"
-                + "produto_id,quantidade,valor_unitario,custo_unitario_snapshot) select " + idExpr("item", "n")
+        statement.executeUpdate("insert into item_venda (empresa_id,id,created_at,updated_at,created_by,updated_by,venda_id,lote_id,"
+                + "produto_id,quantidade,valor_unitario,custo_unitario_snapshot) select '" + ID_INICIAL + "'::uuid, " + idExpr("item", "n")
                 + ",now(),now(),'" + operator + "','" + operator + "'," + idExpr("venda", "n") + ","
                 + idExpr("lote", "(((n-1)%100)+1-1)*10+1") + "," + idExpr("produto", "((n-1)%100+1)")
                 + ",1,100.00,40.00 from generate_series(" + first + "," + last + ") n");
-        statement.executeUpdate("insert into pagamento (id,created_at,updated_at,created_by,updated_by,venda_id,"
-                + "usuario_id,valor,forma,recebido_em,status,chave_idempotencia,payload_hash) select "
+        statement.executeUpdate("insert into pagamento (empresa_id,id,created_at,updated_at,created_by,updated_by,venda_id,"
+                + "usuario_id,valor,forma,recebido_em,status,chave_idempotencia,payload_hash) select '" + ID_INICIAL + "'::uuid, "
                 + idExpr("pagamento", "n") + ",now(),now(),'" + operator + "','" + operator + "',"
                 + idExpr("venda", "n") + ", '" + operator + "',25.00,'PIX',timestamp with time zone '2024-01-02 00:00Z' + "
                 + "((n%1000)*interval '1 day'),'RECEBIDO','bench-pay-'||n,repeat('b',64) "
                 + "from generate_series(" + first + "," + last + ") n where n%2=0");
-        statement.executeUpdate("insert into mov_estoque (id,created_at,updated_at,created_by,updated_by,lote_id,"
-                + "item_venda_id,usuario_id,tipo,delta_quantidade) select " + idExpr("mov-venda", "n")
+        statement.executeUpdate("insert into mov_estoque (empresa_id,id,created_at,updated_at,created_by,updated_by,lote_id,"
+                + "item_venda_id,usuario_id,tipo,delta_quantidade) select '" + ID_INICIAL + "'::uuid, " + idExpr("mov-venda", "n")
                 + ",timestamp with time zone '2024-01-01 00:00Z' + ((n%1000)*interval '1 day'),now(),'" + operator + "','" + operator
                 + "'," + idExpr("lote", "((n-1)%100+1-1)*10+1") + "," + idExpr("item", "n") + ", '"
                 + operator + "','SAIDA',-1 from generate_series(" + first + "," + last + ") n");

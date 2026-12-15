@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.integration;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import br.com.bossawebsolutions.bwserp.BwserpApplication;
@@ -118,7 +119,7 @@ class PostgresBackupRecoveryIT extends PostgresIntegrationTestSupport {
                     .POST(HttpRequest.BodyPublishers.ofString(newSaleBody)).build(), HttpResponse.BodyHandlers.ofString());
             assertThat(newSale.statusCode()).isEqualTo(201);
             var recoveredJdbc = restored.getBean(JdbcTemplate.class);
-            assertThat(recoveredJdbc.queryForObject("select sum(saldo_atual) from lote", Long.class)).isEqualTo(7L);
+            assertThat(recoveredJdbc.queryForObject("select sum(saldo_atual) from lote", Long.class)).isEqualTo(12L);
             assertThat(recoveredJdbc.queryForObject("select sum(delta_quantidade) from mov_estoque", Long.class))
                     .isEqualTo(7L);
             assertThat(recoveredJdbc.queryForObject("select sum(valor) from pagamento where status='RECEBIDO'", BigDecimal.class))
@@ -145,7 +146,7 @@ class PostgresBackupRecoveryIT extends PostgresIntegrationTestSupport {
     private Snapshot populateSource(ConfigurableApplicationContext context) {
         var users = context.getBean(UsuarioRepository.class);
         var adminUser = users.findByEmail(adminEmail()).orElseThrow();
-        var admin = new Operador(adminUser.getId(), Perfil.ADMIN);
+        var admin = new Operador(adminUser.getId(), ID_INICIAL, Perfil.ADMIN);
         String adminHash = adminUser.getSenhaHash();
         var clients = context.getBean(ClienteService.class);
         var products = context.getBean(ProdutoService.class);
@@ -160,7 +161,7 @@ class PostgresBackupRecoveryIT extends PostgresIntegrationTestSupport {
         inventory.entrada(admin, new EstoqueDto.Entrada(product.id(), "RESTORE-LOTE-" + UUID.randomUUID(), null,
                 null, new BigDecimal("20.00"), 10));
 
-        var partial = sales.criar(new Operador(seller.id(), Perfil.VENDEDOR), "restore-partial-" + UUID.randomUUID(), new VendaDto.Criar(customer.id(),
+        var partial = sales.criar(new Operador(seller.id(), ID_INICIAL, Perfil.VENDEDOR), "restore-partial-" + UUID.randomUUID(), new VendaDto.Criar(customer.id(),
                 Canal.VENDA_DIRETA, List.of(new VendaDto.Item(product.id(), 2, null)),
                 new PagamentoDto.Criar(Forma.PIX, new BigDecimal("20.00")))).valor();
         var laterPayment = sales.receber(admin, partial.id(), "restore-later-" + UUID.randomUUID(),
@@ -219,15 +220,15 @@ class PostgresBackupRecoveryIT extends PostgresIntegrationTestSupport {
         assertThat(jdbc.queryForObject("select sum(delta_quantidade) from mov_estoque where lote_id in "
                 + "(select id from lote where produto_id=?)", Long.class, expected.productId())).isEqualTo(8L);
         assertThat(jdbc.queryForObject("select count(*) from pg_constraint where connamespace='public'::regnamespace "
-                + "and contype='f'", Long.class)).isEqualTo(28L);
+                + "and contype='f'", Long.class)).isEqualTo(46L);
         assertThat(jdbc.queryForObject("select count(*) from pg_indexes where schemaname='public' "
-                + "and indexname like 'ix_%'", Long.class)).isEqualTo(31L);
+                + "and indexname like 'ix_%'", Long.class)).isEqualTo(38L);
         assertThat(jdbc.queryForObject("select count(*) from pg_constraint where connamespace='public'::regnamespace "
-                + "and contype='p' and conrelid <> 'flyway_schema_history'::regclass", Long.class)).isEqualTo(8L);
+                + "and contype='p' and conrelid <> 'flyway_schema_history'::regclass", Long.class)).isEqualTo(11L);
         assertThat(jdbc.queryForObject("select count(*) from pg_constraint where connamespace='public'::regnamespace "
                 + "and contype='u' and conrelid in (select oid from pg_class where relname in "
                 + "('usuario','cliente','produto','lote','venda','item_venda','pagamento','mov_estoque'))",
-                Long.class)).isEqualTo(7L);
+                Long.class)).isEqualTo(12L);
         assertThat(jdbc.queryForObject("select count(*) from pg_constraint where connamespace='public'::regnamespace "
                 + "and contype='c' and conrelid in (select oid from pg_class where relname in "
                 + "('usuario','cliente','produto','lote','venda','item_venda','pagamento','mov_estoque'))",
@@ -236,7 +237,7 @@ class PostgresBackupRecoveryIT extends PostgresIntegrationTestSupport {
         assertThat(admin.getId()).isEqualTo(expected.adminId());
         assertThat(admin.getSenhaHash().equals(expected.adminHash())).withFailMessage(
                 "Credencial restaurada divergiu (valores omitidos)").isTrue();
-        var indicators = context.getBean(DashboardService.class).consultar(new Operador(expected.adminId(), Perfil.ADMIN),
+        var indicators = context.getBean(DashboardService.class).consultar(new Operador(expected.adminId(), ID_INICIAL, Perfil.ADMIN),
                 LocalDate.now(ZoneId.of("America/Sao_Paulo")), LocalDate.now(ZoneId.of("America/Sao_Paulo")))
                 .indicadores();
         assertThat(indicators.faturamento()).isEqualByComparingTo(expected.revenue());
@@ -252,7 +253,7 @@ class PostgresBackupRecoveryIT extends PostgresIntegrationTestSupport {
                 "--spring.datasource.url=" + jdbcUrl(database), "--spring.datasource.username=" + POSTGRES.getUsername(),
                 "--spring.datasource.password=" + POSTGRES.getPassword(), "--spring.jpa.hibernate.ddl-auto=validate",
                 "--spring.jpa.open-in-view=false", "--spring.flyway.enabled=true", "--spring.flyway.clean-disabled=true",
-                "--bwserp.jwt-secret=" + jwtSecret, "--bwserp.bootstrap.nome=Administrador sintético de recovery",
+                "--bwserp.jwt-secret=" + jwtSecret, "--bwserp.bootstrap.empresa=Empresa sintética", "--bwserp.bootstrap.nome=Administrador sintético de recovery",
                 "--bwserp.bootstrap.email=" + (database.startsWith("bwserp_restore_")
                         ? "must-not-replace@example.invalid" : adminEmail()),
                 "--bwserp.bootstrap.senha=" + (database.startsWith("bwserp_restore_") ? "invalid" : adminPassword()),
@@ -322,8 +323,8 @@ class PostgresBackupRecoveryIT extends PostgresIntegrationTestSupport {
 
     private Map<String, String> dataDigests(JdbcTemplate jdbc) {
         var digests = new LinkedHashMap<String, String>();
-        for (String table : List.of("usuario", "cliente", "produto", "lote", "venda", "item_venda", "pagamento",
-                "mov_estoque", "flyway_schema_history")) {
+        for (String table : List.of("empresa", "usuario", "cliente", "produto", "lote", "venda", "item_venda", "pagamento",
+                "mov_estoque", "sessao", "refresh_token", "flyway_schema_history")) {
             String order = table.equals("flyway_schema_history") ? "installed_rank" : "id";
             digests.put(table, jdbc.queryForObject("select md5(coalesce(jsonb_agg(to_jsonb(t) order by "
                     + order + ")::text,'')) from " + table + " t", String.class));

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Somente banco descartável do gate PostgresSessionIT. Sem downloads ou volumes.
+# Banco descartável dos gates PostgreSQL 04.1A e 04.2A. Sem downloads ou volumes.
 set +x
 set -euo pipefail
 umask 077
@@ -8,7 +8,37 @@ state="$project/target/f041a-external/active"
 label='br.com.bossawebsolutions.bwserp.it'
 fail() { printf '%s\n' "$1" >&2; exit 1; }
 
+testes=PostgresSessionIT
+build="$project/target/f041a-build"
+settings="$project/target/f041a-checks/settings.xml"
+run_dir="${2:-}"
+if [[ -n "$run_dir" ]]; then
+    [[ "$(dirname -- "$run_dir")" == "$project/target/f042a-external" &&
+        "$(basename -- "$run_dir")" =~ ^run[.][A-Za-z0-9]{8}$ &&
+        -d "$run_dir" && ! -L "$run_dir" ]] || fail 'Diretório de homologação inválido.'
+    state="$run_dir/active"
+    build="$run_dir/build"
+    settings="$run_dir/settings.xml"
+    testes=PostgresMultiempresaIT,PostgresFlywayIT,PostgresBootstrapIT,PostgresConstraintsIT,PostgresJpaPersistenceIT,PostgresRollbackAndFinancialIT,PostgresConcurrencyIT,PostgresQueryMeasurementIT,PostgresSessionIT
+fi
+
 case "${1:-}" in
+    multiempresa)
+        [[ -z "$run_dir" ]] || fail 'O gate multiempresa gera seu próprio diretório.'
+        mkdir -p "$project/target/f042a-external"
+        run_dir=$(mktemp -d "$project/target/f042a-external/run.XXXXXXXX")
+        encerrar() {
+            if [[ -d "$run_dir/active" ]]; then
+                bash "$project/HOMOLOGAR_POSTGRES_F041A.sh" stop "$run_dir"
+            fi
+        }
+        trap encerrar EXIT
+        printf '%s\n' '<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"/>' > "$run_dir/settings.xml"
+        bash "$project/HOMOLOGAR_POSTGRES_F041A.sh" start "$run_dir"
+        bash "$project/HOMOLOGAR_POSTGRES_F041A.sh" test "$run_dir"
+        encerrar
+        trap - EXIT
+        ;;
     start)
         image_id=$(docker image inspect postgres:17.12 --format '{{.Id}}')
         [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]] || fail 'Imagem local inválida.'
@@ -51,7 +81,7 @@ PY
             sleep 1
         done
         if [[ "$ready" != true ]]; then
-            bash "$project/HOMOLOGAR_POSTGRES_F041A.sh" diagnose
+            bash "$project/HOMOLOGAR_POSTGRES_F041A.sh" diagnose "$run_dir"
             fail 'PostgreSQL não ficou pronto; diagnóstico preservado. Executar stop.'
         fi
         docker inspect --type container --format \
@@ -82,21 +112,22 @@ PY
     test)
         [[ -f "$state/connection.properties" ]] || fail 'Executar start primeiro.'
         cache_path="${BWSERP_IT_M2_CACHE:-$HOME/.m2/repository}"
-        mkdir -p "$project/target/f041a-build" "$project/target/f041a-checks"
+        mkdir -p "$build"
+        [[ -f "$settings" ]] || fail 'Settings sintéticos ausentes.'
         exec bwrap --unshare-user --unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session \
             --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 \
             --ro-bind /etc/maven/m2.conf /etc/maven/m2.conf --dir /etc/maven/logging \
-            --ro-bind "$project/target/f041a-checks/settings.xml" /etc/maven/settings.xml \
+            --ro-bind "$settings" /etc/maven/settings.xml \
             --ro-bind /etc/java-21-openjdk /etc/java-21-openjdk --symlink usr/bin /bin \
             --proc /proc --dev /dev --tmpfs /tmp --dir /home/build \
-            --bind "$project/target/f041a-build" /work --ro-bind "$cache_path" /m2 \
+            --bind "$build" /work --ro-bind "$cache_path" /m2 \
             --ro-bind "$project/pom.xml" /work/pom.xml --ro-bind "$project/src" /work/src \
             --ro-bind "$state/connection.properties" /integration.properties \
             --clearenv --setenv HOME /home/build --setenv USER build \
             --setenv BWSERP_IT_EXTERNAL_CONFIG /integration.properties \
             --setenv JAVA_HOME /usr/lib/jvm/java-21-openjdk-amd64 --setenv PATH /usr/bin:/bin --chdir /work \
             /usr/share/maven/bin/mvn -o -gs /etc/maven/settings.xml -s /etc/maven/settings.xml \
-            -Dmaven.repo.local=/m2 -Dstyle.color=never -Dtest=PostgresSessionIT test
+            -Dmaven.repo.local=/m2 -Dstyle.color=never -Dtest="$testes" test
         ;;
     diagnose)
         python3 - "$state" <<'PYDIAG'
@@ -158,5 +189,5 @@ PYDIAG
         rmdir -- "$state"
         printf '%s\n' 'Container exclusivo encerrado; storage tmpfs descartado. Nenhum volume removido.'
         ;;
-    *) fail 'Uso: bash HOMOLOGAR_POSTGRES_F041A.sh start|test|diagnose|stop' ;;
+    *) fail 'Uso: bash HOMOLOGAR_POSTGRES_F041A.sh multiempresa|start|test|diagnose|stop' ;;
 esac

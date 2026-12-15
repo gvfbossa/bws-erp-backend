@@ -67,3 +67,12 @@ referência (incluindo snapshots finais de 2.3C) preservados. OpenAPI/V1 iguais.
 Aceite não equivale à aprovação de produção; política operacional de logs,
 backup/retenção/RTO/RPO e topologia real permanecem para preparação operacional.
 Fase 3 requer autorização explícita.
+
+## Fase 04 — Bloco 04.2A
+
+O gate deste bloco exige PostgreSQL 17 descartável, Flyway V3 e Hibernate
+`validate`. Exercitar upgrade com dados V2 e bootstrap em base vazia.
+Com dois contextos autenticados, verificar acesso por UUID conhecido,
+isolamento de listagens e dashboard, permissões, estoques, vendas, pagamentos,
+último ADMIN por empresa e rejeição de vínculos cruzados no banco. Ver
+[relatório do bloco](RELATORIO_FASE_04_BLOCO_02A.md) para execução e resultados.

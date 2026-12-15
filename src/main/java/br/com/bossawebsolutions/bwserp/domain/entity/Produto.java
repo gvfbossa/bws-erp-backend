@@ -11,8 +11,8 @@ import java.util.Locale;
 import java.util.UUID;
 
 @Entity
-@Table(name = "produto", uniqueConstraints = @UniqueConstraint(name = "uk_produto_sku", columnNames = "sku"))
-public class Produto extends Registro {
+@Table(name = "produto", uniqueConstraints = @UniqueConstraint(name = "uk_produto_sku", columnNames = { "empresa_id", "sku" }))
+public class Produto extends RegistroEmpresa {
 
     @Column(nullable = false, length = 64)
     private String sku;
@@ -37,8 +37,9 @@ public class Produto extends Registro {
     protected Produto() {
     }
 
-    public Produto(String sku, String nome, String descricao, Integer pesoGramas, BigDecimal precoVenda,
+    public Produto(UUID empresaId, String sku, String nome, String descricao, Integer pesoGramas, BigDecimal precoVenda,
             boolean perecivel, UUID autor) {
+        super(empresaId);
         this.sku = sku.strip().toUpperCase(Locale.ROOT);
         this.nome = nome.strip();
         this.descricao = descricao;

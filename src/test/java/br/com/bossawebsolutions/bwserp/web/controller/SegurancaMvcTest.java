@@ -257,9 +257,9 @@ class SegurancaMvcTest {
     void vendedorConsultaCatalogoEEstoque() throws Exception {
         var t = token(Perfil.VENDEDOR);
         UUID produto = UUID.randomUUID();
-        when(produtos.listar(null, null, 0, 20)).thenReturn(new Pagina<>(List.of(new ProdutoDto.View(produto, "AUD-01",
+        when(produtos.listar(any(), isNull(), isNull(), eq(0), eq(20))).thenReturn(new Pagina<>(List.of(new ProdutoDto.View(produto, "AUD-01",
                 "Sintético", null, 250, new BigDecimal("6.25"), false, true)), 1, 1, 0, 20));
-        when(estoque.saldos(null, 0, 20)).thenReturn(new Pagina<>(List.of(new EstoqueDto.Saldo(produto, "Sintético", 10,
+        when(estoque.saldos(any(), isNull(), eq(0), eq(20))).thenReturn(new Pagina<>(List.of(new EstoqueDto.Saldo(produto, "Sintético", 10,
                 5)), 1, 1, 0, 20));
         mvc.perform(get("/api/v1/produtos").header("Authorization", "Bearer " + t)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1)).andExpect(jsonPath("$.content[0].id")
@@ -560,8 +560,8 @@ class SegurancaMvcTest {
         var inicial = new ClienteDto.View(id, "Cliente sintético", null, null, TipoCliente.OUTRO, true, 0);
         var atualizado = new ClienteDto.View(id, "Cliente sintético", null, null, TipoCliente.OUTRO, false, 1);
         when(clientes.criar(any(), any())).thenReturn(inicial);
-        when(clientes.consultar(id)).thenReturn(inicial);
-        when(clientes.listar(null, null, 0, 20)).thenReturn(new Pagina<>(List.of(inicial), 1, 1, 0, 20));
+        when(clientes.consultar(any(), eq(id))).thenReturn(inicial);
+        when(clientes.listar(any(), isNull(), isNull(), eq(0), eq(20))).thenReturn(new Pagina<>(List.of(inicial), 1, 1, 0, 20));
         when(clientes.editar(any(), eq(id), any())).thenReturn(atualizado);
         String t = token(perfil);
         mvc.perform(post("/api/v1/clientes").header("Authorization", "Bearer " + t)

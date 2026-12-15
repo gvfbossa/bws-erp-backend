@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.integration;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -20,6 +21,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -28,6 +30,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -64,6 +67,7 @@ class PostgresSessionIT extends PostgresIntegrationTestSupport {
     private final Relogio clock;
     private final MockMvc mvc;
     private final JsonMapper json;
+    private final List<UUID> usuariosCriados = new ArrayList<>();
 
     @Autowired
     PostgresSessionIT(AuthService auth, UsuarioService usuarios, UsuarioRepository repo, PasswordEncoder encoder,
@@ -86,8 +90,24 @@ class PostgresSessionIT extends PostgresIntegrationTestSupport {
     }
 
     private Usuario criar(Perfil perfil) {
-        return tx.execute(status -> repo.saveAndFlush(new Usuario("Operador sintético",
+        var usuario = tx.execute(status -> repo.saveAndFlush(new Usuario(ID_INICIAL, "Operador sintético",
                 UUID.randomUUID() + "@example.invalid", encoder.encode(SENHA), perfil, null)));
+        usuariosCriados.add(usuario.getId());
+        return usuario;
+    }
+
+    @AfterEach
+    void limparUsuariosCriados() {
+        tx.executeWithoutResult(status -> {
+            for (UUID id : usuariosCriados) {
+                jdbc.update("delete from refresh_token where sessao_id in (select id from sessao where usuario_id = ?)",
+                        id);
+                jdbc.update("delete from sessao where usuario_id = ?", id);
+            }
+            for (UUID id : usuariosCriados.reversed()) {
+                jdbc.update("delete from usuario where id = ?", id);
+            }
+        });
     }
 
     private SessaoEmitida login(Usuario usuario) {
@@ -99,11 +119,11 @@ class PostgresSessionIT extends PostgresIntegrationTestSupport {
     }
 
     @Test
-    void v2AplicadaELoginPersisteSomenteDigestComPrazosCorretos() {
+    void migrationDeSessoesPreservadaELoginPersisteSomenteDigestComPrazosCorretos() {
         var usuario = criar(Perfil.VENDEDOR);
         var sessao = login(usuario);
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class))
-                .isEqualTo(2);
+                .isEqualTo(3);
         assertThat(jdbc.queryForObject("select digest from refresh_token where sessao_id = ?", String.class,
                 sid(sessao))).isEqualTo(AuthService.digest(sessao.refreshToken()));
         assertThat(jdbc.queryForObject("select expira_em = created_at + interval '24 hours' from sessao where id = ?",
@@ -173,7 +193,7 @@ class PostgresSessionIT extends PostgresIntegrationTestSupport {
         var usuario = criar(Perfil.VENDEDOR);
         var primeira = login(usuario);
         var segunda = login(usuario);
-        var op = new Operador(admin.getId(), Perfil.ADMIN);
+        var op = new Operador(admin.getId(), ID_INICIAL, Perfil.ADMIN);
         usuarios.editar(op, usuario.getId(), new UsuariosDto.Editar(null, perfil ? Perfil.ADMIN : null,
                 perfil ? null : false));
         assertRevogada(usuario, primeira);
@@ -194,7 +214,7 @@ class PostgresSessionIT extends PostgresIntegrationTestSupport {
         var pid = new AtomicInteger();
         try {
             var holder = executor.submit(() -> tx.execute(status -> {
-                repo.bloquear(usuario.getId()).orElseThrow();
+                repo.bloquearIdentidade(usuario.getId()).orElseThrow();
                 pid.set(jdbc.queryForObject("select pg_backend_pid()", Integer.class));
                 bloqueado.countDown();
                 aguardar(liberar);
@@ -251,7 +271,7 @@ class PostgresSessionIT extends PostgresIntegrationTestSupport {
                             // Se refresh venceu, o token consumido revoga a família no próprio logout-all.
                         }
                     }
-                    default -> usuarios.editar(new Operador(admin.getId(), Perfil.ADMIN), usuario.getId(),
+                    default -> usuarios.editar(new Operador(admin.getId(), ID_INICIAL, Perfil.ADMIN), usuario.getId(),
                             new UsuariosDto.Editar(null, operacao.equals("perfil") ? Perfil.ADMIN : null,
                                     operacao.equals("desativacao") ? false : null));
                 }

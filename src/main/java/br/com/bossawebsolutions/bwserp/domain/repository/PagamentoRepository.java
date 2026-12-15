@@ -11,17 +11,20 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface PagamentoRepository extends JpaRepository<Pagamento, UUID> {
 
+    Optional<Pagamento> findByIdAndEmpresaId(UUID id, UUID empresaId);
+
     @Query("""
         select new br.com.bossawebsolutions.bwserp.domain.repository.projection.TotalRecebidoProjection(
           p.vendaId, sum(p.valor))
         from Pagamento p
-        where p.vendaId in :vendas
+        where p.empresaId = :empresaId and p.vendaId in :vendas
           and p.status = br.com.bossawebsolutions.bwserp.domain.enums.StatusPagamento.RECEBIDO
         group by p.vendaId
         """)
-    List<TotalRecebidoProjection> totaisRecebidos(Collection<UUID> vendas);
+    List<TotalRecebidoProjection> totaisRecebidos(UUID empresaId, Collection<UUID> vendas);
 
-    List<Pagamento> findByVendaIdOrderByRecebidoEmAscIdAsc(UUID vendaId);
+    List<Pagamento> findByEmpresaIdAndVendaIdOrderByRecebidoEmAscIdAsc(UUID empresaId, UUID vendaId);
 
-    Optional<Pagamento> findByVendaIdAndUsuarioIdAndChaveIdempotencia(UUID vendaId, UUID usuarioId, String chave);
+    Optional<Pagamento> findByEmpresaIdAndVendaIdAndUsuarioIdAndChaveIdempotencia(
+            UUID empresaId, UUID vendaId, UUID usuarioId, String chave);
 }

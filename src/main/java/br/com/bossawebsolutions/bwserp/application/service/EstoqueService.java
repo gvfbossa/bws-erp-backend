@@ -74,7 +74,7 @@ public class EstoqueService {
     @Transactional
     public LoteView entrada(Operador op, Entrada d) {
         op.exigirAdmin();
-        var p = produtos.bloquear(d.produtoId());
+        var p = produtos.bloquear(op, d.produtoId());
         if (!p.isAtivo()) {
             throw RegraException.conflito("PRODUTO_INATIVO", "Produto inativo.");
         }
@@ -89,7 +89,7 @@ public class EstoqueService {
             throw RegraException.validacao("DATAS_INVALIDAS", "Fabricação deve ser anterior ou igual à validade.");
         }
         String codigo = d.codigoLote().strip();
-        var existentes = lotes.bloquearProduto(p.getId());
+        var existentes = lotes.bloquearProduto(p.getId(), op.empresaId());
         var lote = existentes.stream().filter(l -> l.getCodigo().equals(codigo)).findFirst().orElseGet(() -> {
             var novo = new Lote(p, codigo, d.fabricacao(), d.validade(), custo, op.id());
             return lotes.save(novo);
@@ -111,9 +111,9 @@ public class EstoqueService {
             throw RegraException.validacao("AJUSTE_INVALIDO",
                     "Informe motivo, delta não zero e tipo AJUSTE ou PERDA negativa.");
         }
-        var produtoId = lotes.produtoId(d.loteId()).orElseThrow(RegraException::ausente);
-        produtos.bloquear(produtoId);
-        var l = lotes.bloquear(d.loteId()).orElseThrow(RegraException::ausente);
+        var produtoId = lotes.produtoId(d.loteId(), op.empresaId()).orElseThrow(RegraException::ausente);
+        produtos.bloquear(op, produtoId);
+        var l = lotes.bloquear(d.loteId(), op.empresaId()).orElseThrow(RegraException::ausente);
         mover(l, d.deltaQuantidade(), d.tipo(), d.motivo().strip(), null, op);
         return view(l);
     }
@@ -123,7 +123,7 @@ public class EstoqueService {
         var ids = pedidos.keySet().stream().sorted().toList();
         var produtosBloqueados = new HashMap<UUID, Produto>();
         for (var id : ids) {
-            var p = produtos.bloquear(id);
+            var p = produtos.bloquear(op, id);
             if (!p.isAtivo()) {
                 throw RegraException.conflito("PRODUTO_INATIVO", "Produto inativo.");
             }
@@ -139,7 +139,7 @@ public class EstoqueService {
             var preco = Valores.dinheiro(pedido.valorUnitario() == null ? produtosBloqueados.get(id)
                     .getPrecoVenda() : pedido.valorUnitario(), false);
             // O SQL bloqueia por ID; FEFO é aplicado somente após os locks.
-            var disponiveis = new ArrayList<>(lotes.bloquearProduto(id));
+            var disponiveis = new ArrayList<>(lotes.bloquearProduto(id, op.empresaId()));
             disponiveis.sort(Comparator.comparing((Lote l) -> l.getValidade(),
                     Comparator.nullsLast(Comparator.naturalOrder())).thenComparing(l -> l.getId()));
             int restante = pedido.quantidade();
@@ -167,8 +167,8 @@ public class EstoqueService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void baixar(Operador op, List<Alocacao> plano) {
         var bloqueados = new HashMap<UUID, Lote>();
-        plano.stream().map(Alocacao::loteId).distinct().sorted().forEach(id -> bloqueados.put(id, lotes.bloquear(id)
-                .orElseThrow(RegraException::ausente)));
+        plano.stream().map(Alocacao::loteId).distinct().sorted().forEach(id -> bloqueados.put(id,
+                lotes.bloquear(id, op.empresaId()).orElseThrow(RegraException::ausente)));
         for (var a : plano) {
             var l = bloqueados.get(a.loteId());
             if (!l.vendavel(hoje())) {
@@ -183,23 +183,23 @@ public class EstoqueService {
         op.exigirAdmin();
         var refs = new HashMap<UUID, UUID>();
         for (var i : itens) {
-            refs.put(i.loteId(), lotes.produtoId(i.loteId()).orElseThrow(RegraException::ausente));
+            refs.put(i.loteId(), lotes.produtoId(i.loteId(), op.empresaId()).orElseThrow(RegraException::ausente));
         }
-        refs.values().stream().distinct().sorted().forEach(produtos::bloquear);
+        refs.values().stream().distinct().sorted().forEach(id -> produtos.bloquear(op, id));
         var bloqueados = new HashMap<UUID, Lote>();
-        refs.keySet().stream().sorted().forEach(id -> bloqueados.put(id, lotes.bloquear(id)
-                .orElseThrow(RegraException::ausente)));
+        refs.keySet().stream().sorted().forEach(id -> bloqueados.put(id,
+                lotes.bloquear(id, op.empresaId()).orElseThrow(RegraException::ausente)));
         for (var i : itens) {
             mover(bloqueados.get(i.loteId()), i.quantidade(), Movimento.DEVOLUCAO, motivo, i.itemId(), op);
         }
     }
 
-    public Pagina<LoteView> listar(UUID produto, LocalDate validadeInicio, LocalDate validadeFim, Integer saldoMin,
+    public Pagina<LoteView> listar(Operador op, UUID produto, LocalDate validadeInicio, LocalDate validadeFim, Integer saldoMin,
             int page, int size) {
         if (validadeInicio != null && validadeFim != null && validadeInicio.isAfter(validadeFim)) {
             throw RegraException.validacao("PERIODO_INVALIDO", "Período inválido.");
         }
-        Specification<Lote> s = (r, q, cb) -> cb.conjunction();
+        Specification<Lote> s = (r, q, cb) -> cb.equal(r.get("empresaId"), op.empresaId());
         if (produto != null) {
             s = s.and((r, q, cb) -> cb.equal(r.get("produto").get("id"), produto));
         }
@@ -215,11 +215,11 @@ public class EstoqueService {
         return Pagina.de(lotes.findAll(s, Pagina.pedido(page, size)).map(EstoqueService::view));
     }
 
-    public Pagina<MovimentoView> movimentacoes(UUID lote, Instant inicio, Instant fim, int page, int size) {
+    public Pagina<MovimentoView> movimentacoes(Operador op, UUID lote, Instant inicio, Instant fim, int page, int size) {
         if (inicio != null && fim != null && inicio.isAfter(fim)) {
             throw RegraException.validacao("PERIODO_INVALIDO", "Período inválido.");
         }
-        Specification<MovEstoque> s = (r, q, cb) -> cb.conjunction();
+        Specification<MovEstoque> s = (r, q, cb) -> cb.equal(r.get("empresaId"), op.empresaId());
         if (lote != null) {
             s = s.and((r, q, cb) -> cb.equal(r.get("lote").get("id"), lote));
         }
@@ -238,19 +238,21 @@ public class EstoqueService {
         return new Saldo(p.produtoId(), p.nome(), p.fisico(), p.vendavel());
     }
 
-    public Pagina<Saldo> saldos(UUID produto, int page, int size) {
+    public Pagina<Saldo> saldos(Operador op, UUID produto, int page, int size) {
         var p = Pagina.pedido(page, size);
-        return Pagina.de(lotes.saldos(produto, hoje(), PageRequest.of(p.getPageNumber(), p.getPageSize(),
+        return Pagina.de(lotes.saldos(op.empresaId(), produto, hoje(), PageRequest.of(p.getPageNumber(), p.getPageSize(),
                 Sort.by("id"))).map(EstoqueService::saldo));
     }
 
-    public Pagina<Saldo> baixos(int limite) {
-        return Pagina.de(lotes.baixos(hoje(), limite, PageRequest.of(0, 20, Sort.by("id"))).map(EstoqueService::saldo));
+    public Pagina<Saldo> baixos(Operador op, int limite) {
+        return Pagina.de(lotes.baixos(op.empresaId(), hoje(), limite, PageRequest.of(0, 20, Sort.by("id")))
+                .map(EstoqueService::saldo));
     }
 
-    public Pagina<LoteView> alertas(boolean vencidos) {
+    public Pagina<LoteView> alertas(Operador op, boolean vencidos) {
         var hoje = hoje();
-        Specification<Lote> s = (r, q, cb) -> cb.and(cb.greaterThan(r.get("saldoAtual"), 0),
+        Specification<Lote> s = (r, q, cb) -> cb.and(cb.equal(r.get("empresaId"), op.empresaId()),
+                cb.greaterThan(r.get("saldoAtual"), 0),
                 vencidos ? cb.lessThan(r.get("validade"), hoje) : cb.between(r.get("validade"), hoje,
                 hoje.plusDays(7)));
         return Pagina.de(lotes.findAll(s, Pagina.pedido(0, 20)).map(EstoqueService::view));

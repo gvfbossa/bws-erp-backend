@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.integration;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import br.com.bossawebsolutions.bwserp.BwserpApplication;
@@ -169,10 +170,10 @@ class PostgresLoggingChainIT extends PostgresIntegrationTestSupport {
             em.getTransaction().begin();
             boolean batchFailed = false;
             try {
-                em.persist(new Produto("BATCH-" + UUID.randomUUID(), marker, marker, null,
+                em.persist(new Produto(ID_INICIAL, "BATCH-" + UUID.randomUUID(), marker, marker, null,
                         BigDecimal.TEN, false, admin.getId()));
-                em.persist(new Produto(sku, marker, marker, null, BigDecimal.TEN, false, admin.getId()));
-                em.persist(new Produto("BATCH-" + UUID.randomUUID(), marker, marker, null,
+                em.persist(new Produto(ID_INICIAL, sku, marker, marker, null, BigDecimal.TEN, false, admin.getId()));
+                em.persist(new Produto(ID_INICIAL, "BATCH-" + UUID.randomUUID(), marker, marker, null,
                         BigDecimal.TEN, false, admin.getId()));
                 em.flush();
             } catch (jakarta.persistence.PersistenceException expected) {
@@ -218,7 +219,7 @@ class PostgresLoggingChainIT extends PostgresIntegrationTestSupport {
                 // Nome/email/senha inválidos sem administrador devem impedir o startup.
             } catch (RuntimeException expected) {
                 for (Throwable cause = expected; cause != null; cause = cause.getCause()) {
-                    if ("Configuração obrigatória do administrador inicial inválida.".equals(cause.getMessage())) {
+                    if ("Configuração obrigatória da empresa ou do administrador inicial inválida.".equals(cause.getMessage())) {
                         failed = true;
                     }
                 }

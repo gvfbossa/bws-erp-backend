@@ -13,7 +13,7 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "usuario", uniqueConstraints = @UniqueConstraint(name = "uk_usuario_email", columnNames = "email"))
-public class Usuario extends Registro {
+public class Usuario extends RegistroEmpresa {
 
     @Column(nullable = false, length = 120)
     private String nome;
@@ -35,7 +35,8 @@ public class Usuario extends Registro {
     protected Usuario() {
     }
 
-    public Usuario(String nome, String email, String senhaHash, Perfil perfil, UUID autor) {
+    public Usuario(UUID empresaId, String nome, String email, String senhaHash, Perfil perfil, UUID autor) {
+        super(empresaId);
         this.nome = nome.strip();
         this.email = email;
         this.senhaHash = senhaHash;

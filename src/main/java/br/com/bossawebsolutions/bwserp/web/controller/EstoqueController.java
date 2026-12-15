@@ -33,11 +33,11 @@ public class EstoqueController {
     }
 
     @GetMapping("/lotes")
-    public Pagina<LoteView> listar(@RequestParam(required = false) UUID produto,
+    public Pagina<LoteView> listar(@AuthenticationPrincipal Operador op, @RequestParam(required = false) UUID produto,
             @RequestParam(required = false) LocalDate validadeInicio,
             @RequestParam(required = false) LocalDate validadeFim, @RequestParam(required = false) Integer saldoMin,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return service.listar(produto, validadeInicio, validadeFim, saldoMin, page, size);
+        return service.listar(op, produto, validadeInicio, validadeFim, saldoMin, page, size);
     }
 
     @PostMapping("/entradas")
@@ -53,15 +53,15 @@ public class EstoqueController {
     }
 
     @GetMapping("/movimentacoes")
-    public Pagina<MovimentoView> movimentos(@RequestParam(required = false) UUID lote,
+    public Pagina<MovimentoView> movimentos(@AuthenticationPrincipal Operador op, @RequestParam(required = false) UUID lote,
             @RequestParam(required = false) Instant inicio, @RequestParam(required = false) Instant fim,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return service.movimentacoes(lote, inicio, fim, page, size);
+        return service.movimentacoes(op, lote, inicio, fim, page, size);
     }
 
     @GetMapping("/saldos")
-    public Pagina<Saldo> saldos(@RequestParam(required = false) UUID produto,
+    public Pagina<Saldo> saldos(@AuthenticationPrincipal Operador op, @RequestParam(required = false) UUID produto,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return service.saldos(produto, page, size);
+        return service.saldos(op, produto, page, size);
     }
 }

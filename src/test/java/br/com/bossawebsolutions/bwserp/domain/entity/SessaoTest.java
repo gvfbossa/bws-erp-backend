@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.domain.entity;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -13,7 +14,7 @@ class SessaoTest {
 
     @Test
     void inatividadeExpiraSemToleranciaEAtividadeNaoEstendeTeto() {
-        var sessao = new Sessao(UUID.randomUUID(), agora);
+        var sessao = new Sessao(ID_INICIAL, UUID.randomUUID(), agora);
         assertThat(sessao.valida(agora.plusSeconds(8 * 3600 - 1))).isTrue();
         assertThat(sessao.valida(agora.plusSeconds(8 * 3600))).isFalse();
         for (int hora : new int[] {7, 14, 21}) {
@@ -28,7 +29,7 @@ class SessaoTest {
 
     @Test
     void revogacaoIrreversivelENaoAlteraPrimeiroInstante() {
-        var sessao = new Sessao(UUID.randomUUID(), agora);
+        var sessao = new Sessao(ID_INICIAL, UUID.randomUUID(), agora);
         sessao.rotacionar(agora.plusSeconds(1));
         assertThat(sessao.getGeracao()).isEqualTo(1);
         sessao.revogar(agora.plusSeconds(2));

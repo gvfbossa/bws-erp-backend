@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.application.service;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import br.com.bossawebsolutions.bwserp.application.dto.ClienteDto;
@@ -31,14 +32,14 @@ class ClienteServiceTest {
 
     private final ClienteService service = new ClienteService(repo, Mappers.getMapper(ClienteMapper.class));
 
-    private final Operador vendedor = new Operador(UUID.randomUUID(), Perfil.VENDEDOR);
+    private final Operador vendedor = new Operador(UUID.randomUUID(), ID_INICIAL, Perfil.VENDEDOR);
 
     private final Cliente cliente = EntidadesFixture.cliente();
 
     @BeforeEach
     void configurarCliente() {
         EntidadesFixture.versaoPersistida(cliente, 7);
-        when(repo.findById(cliente.getId())).thenReturn(Optional.of(cliente));
+        when(repo.findByIdAndEmpresaId(cliente.getId(), ID_INICIAL)).thenReturn(Optional.of(cliente));
     }
 
     @Test
@@ -53,8 +54,8 @@ class ClienteServiceTest {
     @Test
     void consultaEListaExpoemMesmaVersao() {
         when(repo.findAll(any(Specification.class), any(Pageable.class))).thenReturn(new PageImpl<>(List.of(cliente)));
-        assertThat(service.consultar(cliente.getId()).version()).isEqualTo(7);
-        assertThat(service.listar(null, null, 0, 20).content().getFirst().version()).isEqualTo(7);
+        assertThat(service.consultar(vendedor, cliente.getId()).version()).isEqualTo(7);
+        assertThat(service.listar(vendedor, null, null, 0, 20).content().getFirst().version()).isEqualTo(7);
     }
 
     @Test
@@ -123,7 +124,7 @@ class ClienteServiceTest {
         doThrow(new ObjectOptimisticLockingFailureException(Cliente.class, cliente.getId())).when(repo).flush();
         assertThatThrownBy(() -> service.editar(vendedor, cliente.getId(), new ClienteDto.Editar(null, null, null, null,
                 false, 7L))).isInstanceOf(ObjectOptimisticLockingFailureException.class);
-        verify(repo, times(1)).findById(cliente.getId());
+        verify(repo, times(1)).findByIdAndEmpresaId(cliente.getId(), ID_INICIAL);
         verify(repo, times(1)).flush();
     }
 

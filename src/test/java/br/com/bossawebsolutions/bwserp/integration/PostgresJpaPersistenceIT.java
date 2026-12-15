@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.integration;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import br.com.bossawebsolutions.bwserp.application.dto.ClienteDto;
@@ -87,7 +88,7 @@ class PostgresJpaPersistenceIT extends PostgresIntegrationTestSupport {
     @Test
     void callbacksPersistableAuditoriaDirtyCheckingEAtualizacaoSemMudanca() throws Exception {
         UUID autor = adminId();
-        Cliente cliente = new Cliente("Cliente JPA", "DOC-JPA", "11999999999", TipoCliente.MERCADO, autor);
+        Cliente cliente = new Cliente(ID_INICIAL, "Cliente JPA", "DOC-JPA", "11999999999", TipoCliente.MERCADO, autor);
         UUID id = cliente.getId();
         assertThat(cliente.isNew()).isTrue();
         tx.executeWithoutResult(status -> {
@@ -112,7 +113,7 @@ class PostgresJpaPersistenceIT extends PostgresIntegrationTestSupport {
         assertThat(jdbc.queryForObject("select created_by = updated_by from cliente where id = ?", Boolean.class, id))
                 .isTrue();
 
-        ClienteDto.View semAlteracao = clienteService.editar(new Operador(autor, Perfil.ADMIN), id,
+        ClienteDto.View semAlteracao = clienteService.editar(new Operador(autor, ID_INICIAL, Perfil.ADMIN), id,
                 new ClienteDto.Editar(null, null, null, null, null, 1L));
         assertThat(semAlteracao.version()).isEqualTo(1L);
     }
@@ -120,7 +121,7 @@ class PostgresJpaPersistenceIT extends PostgresIntegrationTestSupport {
     @Test
     void rollbackDeDirtyCheckingNaoPersisteEmContextoNovo() {
         UUID autor = adminId();
-        var view = clienteService.criar(new Operador(autor, Perfil.ADMIN),
+        var view = clienteService.criar(new Operador(autor, ID_INICIAL, Perfil.ADMIN),
                 new ClienteDto.Criar("Cliente rollback", null, null, TipoCliente.PF));
         UUID id = view.id();
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
@@ -136,7 +137,7 @@ class PostgresJpaPersistenceIT extends PostgresIntegrationTestSupport {
 
     @Test
     void vendaHidrataSnapshotsAssociaçõesEnumsESerializaComOsivDesligado() throws Exception {
-        Operador admin = new Operador(adminId(), Perfil.ADMIN);
+        Operador admin = new Operador(adminId(), ID_INICIAL, Perfil.ADMIN);
         var produto = produtoService.criar(admin, new ProdutoDto.Criar("JPA-SNAPSHOT", "Produto snapshot", null, 100,
                 new BigDecimal("9.50"), true));
         LocalDate hoje = LocalDate.now();
@@ -180,7 +181,7 @@ class PostgresJpaPersistenceIT extends PostgresIntegrationTestSupport {
         assertThat(json.writeValueAsString(dto)).contains("\"VENDA_DIRETA\"", "\"custoUnitarioSnapshot\":4.25");
         List<Pagamento> pagamentosHidratados = tx.execute(status -> {
             entityManager.clear();
-            return pagamentos.findByVendaIdOrderByRecebidoEmAscIdAsc(vendaId);
+            return pagamentos.findByEmpresaIdAndVendaIdOrderByRecebidoEmAscIdAsc(ID_INICIAL, vendaId);
         });
         assertThat(pagamentosHidratados).singleElement().satisfies(p -> {
             assertThat(p.getForma()).isEqualTo(Forma.PIX);
@@ -192,7 +193,7 @@ class PostgresJpaPersistenceIT extends PostgresIntegrationTestSupport {
 
     @Test
     void cancelarVendaPreservaVendaItemETrilhaDeMovimentacao() {
-        Operador admin = new Operador(adminId(), Perfil.ADMIN);
+        Operador admin = new Operador(adminId(), ID_INICIAL, Perfil.ADMIN);
         var produto = produtoService.criar(admin, new ProdutoDto.Criar("JPA-CANCEL", "Produto cancelamento", null, 1,
                 new BigDecimal("5.00"), false));
         var lote = estoqueService.entrada(admin, new EstoqueDto.Entrada(produto.id(), "LOTE-CANCEL", null, null,

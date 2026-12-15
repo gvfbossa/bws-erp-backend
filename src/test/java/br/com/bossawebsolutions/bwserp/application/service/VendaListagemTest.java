@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.application.service;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
@@ -54,10 +55,10 @@ class VendaListagemTest {
             mock(ClienteService.class), mock(EstoqueService.class), recebimentos, clock,
             mock(PlatformTransactionManager.class));
 
-    private final Operador vendedor = new Operador(UUID.randomUUID(), Perfil.VENDEDOR);
+    private final Operador vendedor = new Operador(UUID.randomUUID(), ID_INICIAL, Perfil.VENDEDOR);
 
     private Venda venda(StatusVenda status) {
-        var venda = new Venda(vendedor.id(), UUID.randomUUID(), Canal.VENDA_DIRETA, clock.instant(), "fixture",
+        var venda = new Venda(ID_INICIAL, vendedor.id(), UUID.randomUUID(), Canal.VENDA_DIRETA, clock.instant(), "fixture",
                 "resumo-sintetico");
         venda.adicionarItem(new ItemVenda(UUID.randomUUID(), venda, UUID.randomUUID(), UUID.randomUUID(), 20,
                 new BigDecimal("6.00"), new BigDecimal("2.00"), vendedor.id()));
@@ -79,7 +80,7 @@ class VendaListagemTest {
         when(vendas.findAll(any(Specification.class), any(Pageable.class))).thenReturn(new PageImpl<>(pagina,
                 PageRequest.of(1, 5), 13));
         // A query retorna somente somas de RECEBIDO; sem pagamentos válidos não há linha.
-        when(pagamentos.totaisRecebidos(ids)).thenReturn(List.of(new TotalRecebidoProjection(parcial.getId(),
+        when(pagamentos.totaisRecebidos(ID_INICIAL, ids)).thenReturn(List.of(new TotalRecebidoProjection(parcial.getId(),
                 new BigDecimal("50.00")), new TotalRecebidoProjection(paga.getId(), new BigDecimal("120.00"))));
         var resultado = service.listar(vendedor, null, null, null, null, null, 1, 5);
         assertThat(resultado.number()).isEqualTo(1);
@@ -93,7 +94,7 @@ class VendaListagemTest {
                 new BigDecimal("70.00"), new BigDecimal("0.00"), new BigDecimal("120.00"), new BigDecimal("0.00"));
         assertThat(resultado.content()).extracting(v -> v.statusFinanceiro()).containsExactly(StatusFinanceiro.PENDENTE,
                 StatusFinanceiro.PARCIAL, StatusFinanceiro.PAGO, StatusFinanceiro.PENDENTE, StatusFinanceiro.PENDENTE);
-        verify(pagamentos).totaisRecebidos(ids);
+        verify(pagamentos).totaisRecebidos(ID_INICIAL, ids);
         verifyNoMoreInteractions(pagamentos);
         verify(vendas).findAll(any(Specification.class), eq(PageRequest.of(1, 5, Sort.by("createdAt").descending()
                 .and(Sort.by("id")))));
@@ -106,13 +107,13 @@ class VendaListagemTest {
         var ids = pagina.stream().map(v -> v.getId()).toList();
         when(vendas.findAll(any(Specification.class), any(Pageable.class))).thenReturn(new PageImpl<>(pagina,
                 PageRequest.of(0, tamanho), tamanho));
-        when(pagamentos.totaisRecebidos(ids)).thenReturn(List.of());
+        when(pagamentos.totaisRecebidos(ID_INICIAL, ids)).thenReturn(List.of());
         var resultado = service.listar(vendedor, null, null, null, null, null, 0, tamanho);
         assertThat(resultado.content()).hasSize(tamanho).allSatisfy(v -> {
             assertThat(v.totalPago()).isEqualByComparingTo("0.00");
             assertThat(v.saldoAReceber()).isEqualByComparingTo("120.00");
         });
-        verify(pagamentos, times(1)).totaisRecebidos(ids);
+        verify(pagamentos, times(1)).totaisRecebidos(ID_INICIAL, ids);
         verifyNoMoreInteractions(pagamentos);
     }
 
@@ -130,18 +131,18 @@ class VendaListagemTest {
     @Test
     void detalheContinuaCarregandoHistoricoInclusiveEstornos() {
         var venda = venda(StatusVenda.CONFIRMADA);
-        var recebido = new Pagamento(venda.getId(), vendedor.id(), new BigDecimal("50.00"), Forma.PIX, clock.instant(),
+        var recebido = new Pagamento(ID_INICIAL, venda.getId(), vendedor.id(), new BigDecimal("50.00"), Forma.PIX, clock.instant(),
                 "recebido", "resumo-sintetico");
-        var estornado = new Pagamento(venda.getId(), vendedor.id(), new BigDecimal("20.00"), Forma.PIX, clock.instant(),
+        var estornado = new Pagamento(ID_INICIAL, venda.getId(), vendedor.id(), new BigDecimal("20.00"), Forma.PIX, clock.instant(),
                 "estornado", "resumo-sintetico");
         estornado.estornar("Motivo sintético", clock.instant(), vendedor.id());
-        when(vendas.findById(venda.getId())).thenReturn(Optional.of(venda));
-        when(pagamentos.findByVendaIdOrderByRecebidoEmAscIdAsc(venda.getId())).thenReturn(List.of(recebido, estornado));
+        when(vendas.findByIdAndEmpresaId(venda.getId(), ID_INICIAL)).thenReturn(Optional.of(venda));
+        when(pagamentos.findByEmpresaIdAndVendaIdOrderByRecebidoEmAscIdAsc(ID_INICIAL, venda.getId())).thenReturn(List.of(recebido, estornado));
         var detalhe = service.consultar(vendedor, venda.getId());
         assertThat(detalhe.financeiro().pagamentos()).hasSize(2);
         assertThat(detalhe.financeiro().totalPago()).isEqualByComparingTo("50.00");
         assertThat(detalhe.financeiro().saldoAReceber()).isEqualByComparingTo("70.00");
-        verify(pagamentos).findByVendaIdOrderByRecebidoEmAscIdAsc(venda.getId());
+        verify(pagamentos).findByEmpresaIdAndVendaIdOrderByRecebidoEmAscIdAsc(ID_INICIAL, venda.getId());
         verifyNoMoreInteractions(pagamentos);
     }
 
@@ -149,7 +150,7 @@ class VendaListagemTest {
     @EnumSource(Perfil.class)
     @SuppressWarnings("unchecked")
     void preservaFiltrosLocaisEPropriedadeDoVendedor(Perfil perfil) {
-        var op = new Operador(vendedor.id(), perfil);
+        var op = new Operador(vendedor.id(), ID_INICIAL, perfil);
         var inicio = LocalDate.of(2026, 12, 1);
         var fim = LocalDate.of(2026, 12, 7);
         UUID cliente = UUID.randomUUID();
@@ -161,17 +162,20 @@ class VendaListagemTest {
         Root<Venda> root = mock(Root.class);
         var cb = mock(CriteriaBuilder.class);
         // Paths distintos permitem verificar cada filtro sem executar SQL.
+        var empresa = mock(Path.class);
         var dono = mock(Path.class);
         var data = mock(Path.class);
         var canal = mock(Path.class);
         var status = mock(Path.class);
         var clientePath = mock(Path.class);
+        when(root.get("empresaId")).thenReturn(empresa);
         when(root.get("usuarioId")).thenReturn(dono);
         when(root.get("dataVenda")).thenReturn(data);
         when(root.get("canal")).thenReturn(canal);
         when(root.get("status")).thenReturn(status);
         when(root.get("clienteId")).thenReturn(clientePath);
         captor.getValue().toPredicate(root, mock(CriteriaQuery.class), cb);
+        verify(cb).equal(empresa, op.empresaId());
         verify(cb, times(perfil == Perfil.VENDEDOR ? 1 : 0)).equal(dono, op.id());
         verify(cb).greaterThanOrEqualTo(data, Instant.parse("2026-12-01T03:00:00Z"));
         verify(cb).lessThan(data, Instant.parse("2026-12-08T03:00:00Z"));

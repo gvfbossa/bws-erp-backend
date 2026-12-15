@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.integration;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import br.com.bossawebsolutions.bwserp.application.dto.ClienteDto;
@@ -120,7 +121,7 @@ class PostgresConcurrencyIT extends PostgresIntegrationTestSupport {
     void obterAdministradorDeBootstrap() {
         clock.set(LocalDate.now(ZoneId.of("America/Sao_Paulo")));
         Usuario bootstrap = usuarios.findByEmail(adminEmail()).orElseThrow();
-        admin = new Operador(bootstrap.getId(), Perfil.ADMIN);
+        admin = new Operador(bootstrap.getId(), ID_INICIAL, Perfil.ADMIN);
     }
 
     @AfterEach
@@ -993,7 +994,7 @@ class PostgresConcurrencyIT extends PostgresIntegrationTestSupport {
         UUID produto = criarProduto(admin, false);
         assertThat(org.springframework.aop.support.AopUtils.isAopProxy(produtos)).isTrue();
         assertThat(org.springframework.aop.support.AopUtils.isAopProxy(estoque)).isTrue();
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> produtos.bloquear(produto))
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> produtos.bloquear(admin, produto))
                 .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
 
         var tr = new TransactionTemplate(transactionManager);
@@ -1062,7 +1063,7 @@ class PostgresConcurrencyIT extends PostgresIntegrationTestSupport {
         var usuario = usuarioService.criar(admin, new UsuariosDto.Criar("Operador IT " + UUID.randomUUID(),
                 "it-" + UUID.randomUUID() + "@bwserp.invalid", SENHA, perfil));
         usersCriados.add(usuario.id());
-        return new Operador(usuario.id(), perfil);
+        return new Operador(usuario.id(), ID_INICIAL, perfil);
     }
 
     private UUID criarVenda(Operador vendedor, UUID cliente, UUID produto, int quantidade, String chave) {
@@ -1202,7 +1203,7 @@ class PostgresConcurrencyIT extends PostgresIntegrationTestSupport {
     }
 
     private Connection abrirControle() throws Exception {
-        return DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        return DriverManager.getConnection(postgresUrl(), postgresUsername(), postgresPassword());
     }
 
     private static int backendPid(Connection connection) throws Exception {
@@ -1218,32 +1219,34 @@ class PostgresConcurrencyIT extends PostgresIntegrationTestSupport {
             UUID clienteId, UUID produtoId, UUID loteId, String chave, String hash) throws Exception {
         var instante = java.sql.Timestamp.from(Instant.now());
         try (PreparedStatement statement = connection.prepareStatement("insert into venda "
-                + "(id, created_at, updated_at, created_by, updated_by, usuario_id, cliente_id, data_venda, canal, "
+                + "(empresa_id, id, created_at, updated_at, created_by, updated_by, usuario_id, cliente_id, data_venda, canal, "
                 + "status, valor_total, chave_idempotencia, payload_hash, version) "
-                + "values (?, ?, ?, ?, ?, ?, ?, ?, 'VENDA_DIRETA', 'CONFIRMADA', 100.00, ?, ?, 0)")) {
-            statement.setObject(1, vendaId);
-            statement.setTimestamp(2, instante);
+                + "values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'VENDA_DIRETA', 'CONFIRMADA', 100.00, ?, ?, 0)")) {
+            statement.setObject(1, ID_INICIAL);
+            statement.setObject(2, vendaId);
             statement.setTimestamp(3, instante);
-            statement.setObject(4, usuarioId);
+            statement.setTimestamp(4, instante);
             statement.setObject(5, usuarioId);
             statement.setObject(6, usuarioId);
-            statement.setObject(7, clienteId);
-            statement.setTimestamp(8, instante);
-            statement.setString(9, chave);
-            statement.setString(10, hash);
+            statement.setObject(7, usuarioId);
+            statement.setObject(8, clienteId);
+            statement.setTimestamp(9, instante);
+            statement.setString(10, chave);
+            statement.setString(11, hash);
             statement.executeUpdate();
         }
         try (PreparedStatement statement = connection.prepareStatement("insert into item_venda "
-                + "(id, created_at, updated_at, created_by, updated_by, venda_id, lote_id, produto_id, quantidade, "
-                + "valor_unitario, custo_unitario_snapshot) values (?, ?, ?, ?, ?, ?, ?, ?, 1, 100.00, 1.00)")) {
-            statement.setObject(1, itemId);
-            statement.setTimestamp(2, instante);
+                + "(empresa_id, id, created_at, updated_at, created_by, updated_by, venda_id, lote_id, produto_id, quantidade, "
+                + "valor_unitario, custo_unitario_snapshot) values (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 100.00, 1.00)")) {
+            statement.setObject(1, ID_INICIAL);
+            statement.setObject(2, itemId);
             statement.setTimestamp(3, instante);
-            statement.setObject(4, usuarioId);
+            statement.setTimestamp(4, instante);
             statement.setObject(5, usuarioId);
-            statement.setObject(6, vendaId);
-            statement.setObject(7, loteId);
-            statement.setObject(8, produtoId);
+            statement.setObject(6, usuarioId);
+            statement.setObject(7, vendaId);
+            statement.setObject(8, loteId);
+            statement.setObject(9, produtoId);
             statement.executeUpdate();
         }
         try (PreparedStatement statement = connection.prepareStatement(
@@ -1252,16 +1255,17 @@ class PostgresConcurrencyIT extends PostgresIntegrationTestSupport {
             statement.executeUpdate();
         }
         try (PreparedStatement statement = connection.prepareStatement("insert into mov_estoque "
-                + "(id, created_at, updated_at, created_by, updated_by, lote_id, item_venda_id, usuario_id, tipo, "
-                + "delta_quantidade) values (?, ?, ?, ?, ?, ?, ?, ?, 'SAIDA', -1)")) {
-            statement.setObject(1, UUID.randomUUID());
-            statement.setTimestamp(2, instante);
+                + "(empresa_id, id, created_at, updated_at, created_by, updated_by, lote_id, item_venda_id, usuario_id, tipo, "
+                + "delta_quantidade) values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'SAIDA', -1)")) {
+            statement.setObject(1, ID_INICIAL);
+            statement.setObject(2, UUID.randomUUID());
             statement.setTimestamp(3, instante);
-            statement.setObject(4, usuarioId);
+            statement.setTimestamp(4, instante);
             statement.setObject(5, usuarioId);
-            statement.setObject(6, loteId);
-            statement.setObject(7, itemId);
-            statement.setObject(8, usuarioId);
+            statement.setObject(6, usuarioId);
+            statement.setObject(7, loteId);
+            statement.setObject(8, itemId);
+            statement.setObject(9, usuarioId);
             statement.executeUpdate();
         }
     }
@@ -1270,19 +1274,20 @@ class PostgresConcurrencyIT extends PostgresIntegrationTestSupport {
             String chave, String hash) throws Exception {
         var instante = java.sql.Timestamp.from(Instant.now());
         try (PreparedStatement statement = connection.prepareStatement("insert into pagamento "
-                + "(id, created_at, updated_at, created_by, updated_by, venda_id, usuario_id, valor, forma, "
+                + "(empresa_id, id, created_at, updated_at, created_by, updated_by, venda_id, usuario_id, valor, forma, "
                 + "recebido_em, status, chave_idempotencia, payload_hash) "
-                + "values (?, ?, ?, ?, ?, ?, ?, 25.00, 'PIX', ?, 'RECEBIDO', ?, ?)")) {
-            statement.setObject(1, pagamentoId);
-            statement.setTimestamp(2, instante);
+                + "values (?, ?, ?, ?, ?, ?, ?, ?, 25.00, 'PIX', ?, 'RECEBIDO', ?, ?)")) {
+            statement.setObject(1, ID_INICIAL);
+            statement.setObject(2, pagamentoId);
             statement.setTimestamp(3, instante);
-            statement.setObject(4, usuarioId);
+            statement.setTimestamp(4, instante);
             statement.setObject(5, usuarioId);
-            statement.setObject(6, vendaId);
-            statement.setObject(7, usuarioId);
-            statement.setTimestamp(8, instante);
-            statement.setString(9, chave);
-            statement.setString(10, hash);
+            statement.setObject(6, usuarioId);
+            statement.setObject(7, vendaId);
+            statement.setObject(8, usuarioId);
+            statement.setTimestamp(9, instante);
+            statement.setString(10, chave);
+            statement.setString(11, hash);
             statement.executeUpdate();
         }
     }

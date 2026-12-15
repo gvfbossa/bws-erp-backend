@@ -37,12 +37,12 @@ public class RecebimentosService {
         this.clock = clock;
     }
 
-    public Map<UUID, BigDecimal> totaisRecebidos(Collection<UUID> vendas) {
+    public Map<UUID, BigDecimal> totaisRecebidos(UUID empresaId, Collection<UUID> vendas) {
         if (vendas.isEmpty()) {
             return Map.of();
         }
         var totais = new HashMap<UUID, BigDecimal>();
-        for (var recebido : repo.totaisRecebidos(vendas)) {
+        for (var recebido : repo.totaisRecebidos(empresaId, vendas)) {
             totais.put(recebido.vendaId(), recebido.totalRecebido().setScale(2));
         }
         return Map.copyOf(totais);
@@ -58,8 +58,8 @@ public class RecebimentosService {
         return StatusFinanceiro.PARCIAL;
     }
 
-    public BigDecimal totalRecebido(UUID venda) {
-        return totaisRecebidos(List.of(venda)).getOrDefault(venda, Valores.ZERO);
+    public BigDecimal totalRecebido(UUID empresaId, UUID venda) {
+        return totaisRecebidos(empresaId, List.of(venda)).getOrDefault(venda, Valores.ZERO);
     }
 
     public static View view(Pagamento p) {
@@ -67,8 +67,8 @@ public class RecebimentosService {
                 p.getStatus(), p.getMotivoEstorno(), p.getEstornadoEm(), p.getEstornadoPor());
     }
 
-    public Resumo resumo(UUID venda, BigDecimal total) {
-        var pagamentos = repo.findByVendaIdOrderByRecebidoEmAscIdAsc(venda);
+    public Resumo resumo(UUID empresaId, UUID venda, BigDecimal total) {
+        var pagamentos = repo.findByEmpresaIdAndVendaIdOrderByRecebidoEmAscIdAsc(empresaId, venda);
         var pago = pagamentos.stream().filter(p -> p.getStatus() == StatusPagamento.RECEBIDO).map(p -> p.getValor())
                 .reduce(Valores.ZERO, BigDecimal::add);
         return new Resumo(pago, total.subtract(pago), statusFinanceiro(pago, total), pagamentos.stream()
@@ -80,10 +80,11 @@ public class RecebimentosService {
     }
 
     public Optional<View> repeticao(UUID venda, Operador op, String chave, Criar d) {
-        return repo.findByVendaIdAndUsuarioIdAndChaveIdempotencia(venda, op.id(), chave).map(p -> {
-            Idempotencia.comparar(p.getPayloadHash(), hash(d));
-            return view(p);
-        });
+        return repo.findByEmpresaIdAndVendaIdAndUsuarioIdAndChaveIdempotencia(op.empresaId(), venda, op.id(), chave)
+                .map(p -> {
+                    Idempotencia.comparar(p.getPayloadHash(), hash(d));
+                    return view(p);
+                });
     }
 
     /**
@@ -101,7 +102,7 @@ public class RecebimentosService {
             throw RegraException.conflito("VENDA_CANCELADA", "Venda cancelada não aceita recebimentos.");
         }
         var valor = Valores.dinheiro(d.valor(), false);
-        var totalAposRecebimento = totalRecebido(venda).add(valor);
+        var totalAposRecebimento = totalRecebido(op.empresaId(), venda).add(valor);
         if (totalAposRecebimento.compareTo(total) > 0) {
             throw RegraException.conflito("PAGAMENTO_EXCEDENTE", "Recebimento excede o saldo da venda.");
         }
@@ -109,7 +110,7 @@ public class RecebimentosService {
             throw RegraException.conflito("CLIENTE_OBRIGATORIO",
                     "Venda sem pagamento integral exige cliente identificado.");
         }
-        var pagamento = new Pagamento(venda, op.id(), valor, d.forma(), clock.instant(), chave, hash(d));
+        var pagamento = new Pagamento(op.empresaId(), venda, op.id(), valor, d.forma(), clock.instant(), chave, hash(d));
         return new Resultado<>(view(repo.saveAndFlush(pagamento)), false);
     }
 
@@ -119,7 +120,8 @@ public class RecebimentosService {
         if (motivo == null || motivo.isBlank()) {
             throw RegraException.validacao("MOTIVO_OBRIGATORIO", "Informe o motivo.");
         }
-        var p = repo.findById(id).filter(x -> x.getVendaId().equals(venda)).orElseThrow(RegraException::ausente);
+        var p = repo.findByIdAndEmpresaId(id, op.empresaId()).filter(x -> x.getVendaId().equals(venda))
+                .orElseThrow(RegraException::ausente);
         if (p.getStatus() == StatusPagamento.ESTORNADO) {
             return view(p);
         }

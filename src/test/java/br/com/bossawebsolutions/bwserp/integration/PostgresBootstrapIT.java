@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.integration;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import br.com.bossawebsolutions.bwserp.application.service.BootstrapAdminService;
@@ -65,7 +66,7 @@ class PostgresBootstrapIT extends PostgresIntegrationTestSupport {
     @Test
     void flywayHibernateEModeloFisicoEstaoAplicadosNoPostgresql() {
         assertThat(jdbcTemplate.queryForObject(
-                "select count(*) from flyway_schema_history where version = '1' and success", Integer.class))
+                "select count(*) from flyway_schema_history where version = '3' and success", Integer.class))
                 .isEqualTo(1);
         assertThat(jdbcTemplate.queryForObject("select count(*) from information_schema.tables "
                 + "where table_schema = current_schema() and table_type = 'BASE TABLE' and table_name in "
@@ -90,11 +91,11 @@ class PostgresBootstrapIT extends PostgresIntegrationTestSupport {
                 + BUSINESS_CONSTRAINTS + " and contype = 'f' "
                 + "and conname in ('fk_item_lote_produto', 'fk_mov_item_lote')", Integer.class)).isEqualTo(2);
         assertThat(jdbcTemplate.queryForObject("select count(*) from pg_constraint where "
-                + BUSINESS_CONSTRAINTS + " and contype = 'f'", Integer.class)).isEqualTo(28);
+                + BUSINESS_CONSTRAINTS + " and contype = 'f'", Integer.class)).isEqualTo(36);
         assertThat(jdbcTemplate.queryForObject("select count(*) from pg_constraint where "
                 + BUSINESS_CONSTRAINTS + " and contype = 'p'", Integer.class)).isEqualTo(8);
         assertThat(jdbcTemplate.queryForObject("select count(*) from pg_constraint where "
-                + BUSINESS_CONSTRAINTS + " and contype = 'u'", Integer.class)).isEqualTo(7);
+                + BUSINESS_CONSTRAINTS + " and contype = 'u'", Integer.class)).isEqualTo(12);
         assertThat(jdbcTemplate.queryForObject("select count(*) from pg_constraint where "
                 + BUSINESS_CONSTRAINTS + " and contype = 'c'",
                 Integer.class)).isEqualTo(35);
@@ -110,12 +111,14 @@ class PostgresBootstrapIT extends PostgresIntegrationTestSupport {
     void bootstrapPersistiuUmAdminComBcryptSemAutorInicial() {
         Usuario admin = usuarios.findByEmail(adminEmail.strip().toLowerCase()).orElseThrow();
 
+        assertThat(admin.getEmpresaId()).isEqualTo(ID_INICIAL);
         assertThat(admin.getPerfil()).isEqualTo(Perfil.ADMIN);
         assertThat(admin.isAtivo()).isTrue();
         assertThat(admin.getCreatedBy()).isNull();
         assertThat(admin.getUpdatedBy()).isNull();
         assertThat(passwordEncoder.matches(adminPassword, admin.getSenhaHash())).isTrue();
-        assertThat(usuarios.count()).isEqualTo(1);
+        assertThat(usuarios.findAll().stream().filter(usuario -> usuario.getEmpresaId().equals(ID_INICIAL)
+                && usuario.getPerfil() == Perfil.ADMIN && usuario.isAtivo())).hasSize(1);
     }
 
     @Test
@@ -124,11 +127,12 @@ class PostgresBootstrapIT extends PostgresIntegrationTestSupport {
         String hashAntes = adminAntes.getSenhaHash();
         var idAntes = adminAntes.getId();
 
-        bootstrapAdminService.criarAdministradorSeNecessario("", "", "");
+        bootstrapAdminService.criarAdministradorSeNecessario("Empresa sintética", "", "", "");
         usuarios.flush();
         Usuario adminDepois = usuarios.findByEmail(adminEmail.strip().toLowerCase()).orElseThrow();
 
-        assertThat(usuarios.count()).isEqualTo(1);
+        assertThat(usuarios.findAll().stream().filter(usuario -> usuario.getEmpresaId().equals(ID_INICIAL)
+                && usuario.getPerfil() == Perfil.ADMIN && usuario.isAtivo())).hasSize(1);
         assertThat(adminDepois.getId()).isEqualTo(idAntes);
         assertThat(adminDepois.getSenhaHash()).isEqualTo(hashAntes);
     }
@@ -146,13 +150,13 @@ class PostgresBootstrapIT extends PostgresIntegrationTestSupport {
             jdbcTemplate.update("update usuario set ativo = false where id = ?", idAtual);
             var primeira = executor.submit(() -> {
                 barreira.await();
-                bootstrapAdminService.criarAdministradorSeNecessario("Administrador concorrente um", emailUm,
+                bootstrapAdminService.criarAdministradorSeNecessario("Empresa sintética", "Administrador concorrente um", emailUm,
                         "senha-sintetica-um");
                 return null;
             });
             var segunda = executor.submit(() -> {
                 barreira.await();
-                bootstrapAdminService.criarAdministradorSeNecessario("Administrador concorrente dois", emailDois,
+                bootstrapAdminService.criarAdministradorSeNecessario("Empresa sintética", "Administrador concorrente dois", emailDois,
                         "senha-sintetica-dois");
                 return null;
             });

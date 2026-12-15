@@ -26,16 +26,16 @@ public class ClienteService {
         this.mapper = mapper;
     }
 
-    public Cliente obter(UUID id) {
-        return repo.findById(id).orElseThrow(RegraException::ausente);
+    public Cliente obter(Operador op, UUID id) {
+        return repo.findByIdAndEmpresaId(id, op.empresaId()).orElseThrow(RegraException::ausente);
     }
 
-    public ClienteDto.View consultar(UUID id) {
-        return mapper.view(obter(id));
+    public ClienteDto.View consultar(Operador op, UUID id) {
+        return mapper.view(obter(op, id));
     }
 
-    public Pagina<ClienteDto.View> listar(String nome, Boolean ativo, int page, int size) {
-        Specification<Cliente> spec = (root, q, cb) -> cb.conjunction();
+    public Pagina<ClienteDto.View> listar(Operador op, String nome, Boolean ativo, int page, int size) {
+        Specification<Cliente> spec = (root, q, cb) -> cb.equal(root.get("empresaId"), op.empresaId());
         if (nome != null && !nome.isBlank()) {
             String termo = nome.toLowerCase(Locale.ROOT).replace("!", "!!").replace("%", "!%").replace("_", "!_");
             spec = spec.and((r, q, cb) -> cb.like(cb.lower(r.get("nome")), "%" + termo + "%", '!'));
@@ -48,7 +48,7 @@ public class ClienteService {
 
     @Transactional
     public ClienteDto.View criar(Operador op, ClienteDto.Criar d) {
-        var e = new Cliente(d.nome(), d.documento(), d.telefone(), d.tipo(), op.id());
+        var e = new Cliente(op.empresaId(), d.nome(), d.documento(), d.telefone(), d.tipo(), op.id());
         return mapper.view(repo.saveAndFlush(e));
     }
 
@@ -57,7 +57,7 @@ public class ClienteService {
         if (d.version() == null || d.version() < 0) {
             throw RegraException.validacao("VERSAO_INVALIDA", "Informe uma versão não negativa.");
         }
-        var e = obter(id);
+        var e = obter(op, id);
         e.atualizar(d.version(), d.nome(), d.documento(), d.telefone(), d.tipo(), d.ativo(), op.id());
         // O JPA verifica a versão no UPDATE e atualiza e.version antes de montar a resposta.
         repo.flush();

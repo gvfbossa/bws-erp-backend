@@ -11,7 +11,9 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface ProdutoRepository extends JpaRepository<Produto, UUID>, JpaSpecificationExecutor<Produto> {
 
+    Optional<Produto> findByIdAndEmpresaId(UUID id, UUID empresaId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select p from Produto p where p.id=:id")
-    Optional<Produto> bloquear(UUID id);
+    @Query("select p from Produto p where p.id=:id and p.empresaId=:empresaId")
+    Optional<Produto> bloquear(UUID id, UUID empresaId);
 }

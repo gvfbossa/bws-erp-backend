@@ -72,3 +72,12 @@ repetição idempotente após rollback, consistência entre movimentações/sald
 valores financeiros derivados de recebimentos válidos, cancelamentos,
 estornos e snapshots históricos. Não houve mudança nas regras comerciais; ver
 `RELATORIO_FASE_02_BLOCO_03C.md` para os cenários e limites de homologação.
+
+## Escopo empresarial — Bloco 04.2A
+
+Atividade da empresa e do usuário é exigida em login, Bearer e refresh.
+O escopo empresarial antecede os filtros por perfil, propriedade ou período.
+O último ADMIN ativo é protegido por empresa. As consultas e os alertas do
+dashboard usam apenas os dados da própria empresa e preservam a visibilidade
+financeira do vendedor. O bootstrap atende à empresa inicial e reutiliza a
+empresa criada para o legado, preservando seu nome e seus usuários existentes.

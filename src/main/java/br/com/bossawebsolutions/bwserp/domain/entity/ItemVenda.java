@@ -14,10 +14,10 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "item_venda", uniqueConstraints = @UniqueConstraint(name = "uq_item_venda_id_lote",
-        columnNames = { "id", "lote_id" }),
+        columnNames = { "empresa_id", "id", "lote_id" }),
         indexes = { @Index(name = "ix_item_venda", columnList = "venda_id"),
                 @Index(name = "ix_item_lote", columnList = "lote_id") })
-public class ItemVenda extends Registro {
+public class ItemVenda extends RegistroEmpresa {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "venda_id", nullable = false,
@@ -44,7 +44,7 @@ public class ItemVenda extends Registro {
 
     public ItemVenda(UUID id, Venda venda, UUID produtoId, UUID loteId, int quantidade, BigDecimal valorUnitario,
             BigDecimal custoUnitarioSnapshot, UUID autor) {
-        super(id);
+        super(venda.getEmpresaId(), id);
         this.venda = venda;
         this.produtoId = produtoId;
         this.loteId = loteId;

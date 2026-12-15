@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.integration;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
@@ -60,9 +61,9 @@ class PostgresConstraintsIT extends PostgresIntegrationTestSupport {
     void notNullUniqueEmailSkuLoteEVinculosDeIdempotenciaUsamEstadosSqlCorretos() {
         String emailExistente = usuarios.findByEmail(adminEmail()).orElseThrow().getEmail();
         UUID duplicateUser = UUID.randomUUID();
-        assertSqlState("23505", () -> jdbc.update("insert into usuario (id, created_at, updated_at, nome, email, "
-                + "senha_hash, perfil, ativo) values (?, ?, ?, 'Duplicado', ?, 'hash-sintetico', 'ADMIN', true)",
-                duplicateUser, java.sql.Timestamp.from(Instant.now()), java.sql.Timestamp.from(Instant.now()),
+        assertSqlState("23505", () -> jdbc.update("insert into usuario (empresa_id, id, created_at, updated_at, nome, email, "
+                + "senha_hash, perfil, ativo) values (?, ?, ?, ?, 'Duplicado', ?, 'hash-sintetico', 'ADMIN', true)",
+                ID_INICIAL, duplicateUser, java.sql.Timestamp.from(Instant.now()), java.sql.Timestamp.from(Instant.now()),
                 emailExistente));
 
         String sku = jdbc.queryForObject("select sku from produto where id = ?", String.class, graph.produto());
@@ -167,9 +168,9 @@ class PostgresConstraintsIT extends PostgresIntegrationTestSupport {
         UUID firstId = UUID.randomUUID();
         Throwable failure = catchThrowable(() -> transaction.executeWithoutResult(status -> {
             Instant now = Instant.now();
-            jdbc.update("insert into produto (id, created_at, updated_at, sku, nome, preco_venda, perecivel, ativo) "
-                    + "values (?, ?, ?, ?, 'Primeiro produto', 1.00, false, true)",
-                    firstId, java.sql.Timestamp.from(now), java.sql.Timestamp.from(now), sku);
+            jdbc.update("insert into produto (empresa_id, id, created_at, updated_at, sku, nome, preco_venda, perecivel, ativo) "
+                    + "values (?, ?, ?, ?, ?, 'Primeiro produto', 1.00, false, true)",
+                    ID_INICIAL, firstId, java.sql.Timestamp.from(now), java.sql.Timestamp.from(now), sku);
             jdbc.update("update produto set peso_gramas = 0 where id = ?", graph.produto());
         }));
         assertSqlState("23514", failure);
@@ -187,7 +188,7 @@ class PostgresConstraintsIT extends PostgresIntegrationTestSupport {
                 + "'pagamento'::regclass, 'mov_estoque'::regclass) group by c.conname, c.conrelid order by c.conname",
                 (rs, rowNum) -> new ForeignKey(rs.getString(1), rs.getString(2),
                         (String[]) rs.getArray(3).getArray()));
-        assertThat(foreignKeys).hasSize(28);
+        assertThat(foreignKeys).hasSize(36);
 
         Map<String, UUID> rowIds = Map.of("usuario", graph.usuario(), "cliente", graph.cliente(),
                 "produto", graph.produto(), "lote", graph.lote(), "venda", graph.venda(),
@@ -227,11 +228,13 @@ class PostgresConstraintsIT extends PostgresIntegrationTestSupport {
                     + "estornado_em = now(), estornado_por = ? where id = ?", UUID.randomUUID(), rowId);
             return;
         }
-        String assignments = Arrays.stream(foreignKey.colunas())
-                .map(coluna -> coluna + " = ?")
+        List<String> colunas = Arrays.stream(foreignKey.colunas())
+                .filter(coluna -> foreignKey.colunas().length == 1 || !coluna.equals("empresa_id"))
+                .toList();
+        String assignments = colunas.stream().map(coluna -> coluna + " = ?")
                 .collect(java.util.stream.Collectors.joining(", "));
-        Object[] values = new Object[foreignKey.colunas().length + 1];
-        Arrays.fill(values, 0, foreignKey.colunas().length, UUID.randomUUID());
+        Object[] values = new Object[colunas.size() + 1];
+        Arrays.fill(values, 0, colunas.size(), UUID.randomUUID());
         values[values.length - 1] = rowId;
         String sql = "update " + foreignKey.tabela() + " set " + assignments + " where id = ?";
         jdbc.update(sql, values);

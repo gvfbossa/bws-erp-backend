@@ -46,8 +46,8 @@ public class UsuarioService {
         return email.strip().toLowerCase(Locale.ROOT);
     }
 
-    public Usuario ativo(UUID id) {
-        var u = repo.findById(id).orElseThrow(() -> new AutenticacaoException("NAO_AUTENTICADO",
+    private Usuario ativo(Operador op) {
+        var u = repo.findByIdAndEmpresaId(op.id(), op.empresaId()).orElseThrow(() -> new AutenticacaoException("NAO_AUTENTICADO",
                 "Autenticação necessária."));
         if (!u.isAtivo()) {
             throw new AutenticacaoException("NAO_AUTENTICADO", "Autenticação necessária.");
@@ -57,19 +57,20 @@ public class UsuarioService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void bloquearOperador(Operador op) {
-        var u = repo.bloquear(op.id()).orElseThrow(RegraException::ausente);
+        var u = repo.bloquear(op.id(), op.empresaId()).orElseThrow(RegraException::ausente);
         if (!u.isAtivo() || u.getPerfil() != op.perfil()) {
             throw RegraException.proibido();
         }
     }
 
     public UsuariosDto.UsuarioView me(Operador op) {
-        return mapper.view(ativo(op.id()));
+        return mapper.view(ativo(op));
     }
 
     public Pagina<UsuariosDto.UsuarioView> listar(Operador op, int page, int size) {
         op.exigirAdmin();
-        return Pagina.de(repo.findAll(Pagina.pedido(page, size)).map(mapper::view));
+        return Pagina.de(repo.findAll((r, q, cb) -> cb.equal(r.get("empresaId"), op.empresaId()),
+                Pagina.pedido(page, size)).map(mapper::view));
     }
 
     @Transactional
@@ -79,17 +80,18 @@ public class UsuarioService {
         if (d.senha().getBytes(StandardCharsets.UTF_8).length > 72) {
             throw RegraException.validacao("SENHA_INVALIDA", "Senha excede 72 bytes UTF-8.");
         }
-        if (repo.findByEmail(email).isPresent()) {
+        bloquearOperador(op);
+        if (repo.existsByEmail(email)) {
             throw RegraException.conflito("EMAIL_DUPLICADO", "Email já cadastrado.");
         }
-        var u = new Usuario(d.nome(), email, encoder.encode(d.senha()), d.perfil(), op.id());
+        var u = new Usuario(op.empresaId(), d.nome(), email, encoder.encode(d.senha()), d.perfil(), op.id());
         return mapper.view(repo.saveAndFlush(u));
     }
 
     @Transactional
     public UsuariosDto.UsuarioView editar(Operador op, UUID id, UsuariosDto.Editar d) {
         op.exigirAdmin();
-        var todos = repo.bloquearTodos();
+        var todos = repo.bloquearEmpresa(op.empresaId());
         var operadorAtual = todos.stream().filter(x -> x.getId().equals(op.id())).findFirst()
                 .orElseThrow(RegraException::proibido);
         if (!operadorAtual.isAtivo() || operadorAtual.getPerfil() != Perfil.ADMIN) {
@@ -105,7 +107,7 @@ public class UsuarioService {
                 || (d.perfil() != null && d.perfil() != u.getPerfil());
         u.atualizar(d.nome(), d.perfil(), d.ativo(), op.id());
         if (revogar) {
-            sessoes.revogarTodas(u.getId(), clock.instant());
+            sessoes.revogarTodas(op.empresaId(), u.getId(), clock.instant());
         }
         return mapper.view(u);
     }

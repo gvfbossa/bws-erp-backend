@@ -17,7 +17,7 @@ import org.testcontainers.utility.DockerImageName;
 /**
  * PostgreSQL compartilhado somente dentro da JVM da suíte IT. O storage é
  * temporário e Testcontainers remove o container ao encerrar a JVM.
- * PostgresSessionIT também aceita banco externo descartável explicitamente identificado.
+ * Os gates 04.1A e 04.2A aceitam banco externo descartável explicitamente identificado.
  */
 abstract class PostgresIntegrationTestSupport {
 
@@ -26,6 +26,10 @@ abstract class PostgresIntegrationTestSupport {
     private static final String ADMIN_EMAIL = "admin.it@bwserp.invalid";
 
     private static final String ADMIN_PASSWORD = "senha-it-" + UUID.randomUUID();
+
+    static final String GATE_MULTIEMPRESA = "PostgresMultiempresaIT,PostgresFlywayIT,PostgresBootstrapIT,"
+            + "PostgresConstraintsIT,PostgresJpaPersistenceIT,PostgresRollbackAndFinancialIT,"
+            + "PostgresConcurrencyIT,PostgresQueryMeasurementIT,PostgresSessionIT";
 
     private static final ExternalPostgres EXTERNAL = externalPostgres();
 
@@ -49,20 +53,15 @@ abstract class PostgresIntegrationTestSupport {
 
     @DynamicPropertySource
     static void configurePostgres(DynamicPropertyRegistry properties) {
-        if (EXTERNAL == null) {
-            properties.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-            properties.add("spring.datasource.username", POSTGRES::getUsername);
-            properties.add("spring.datasource.password", POSTGRES::getPassword);
-        } else {
-            properties.add("spring.datasource.url", EXTERNAL::url);
-            properties.add("spring.datasource.username", EXTERNAL::username);
-            properties.add("spring.datasource.password", EXTERNAL::password);
-        }
+        properties.add("spring.datasource.url", PostgresIntegrationTestSupport::postgresUrl);
+        properties.add("spring.datasource.username", PostgresIntegrationTestSupport::postgresUsername);
+        properties.add("spring.datasource.password", PostgresIntegrationTestSupport::postgresPassword);
         properties.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
         properties.add("spring.jpa.open-in-view", () -> "false");
         properties.add("spring.flyway.enabled", () -> "true");
         properties.add("spring.flyway.clean-disabled", () -> "true");
         properties.add("bwserp.jwt-secret", PostgresIntegrationTestSupport::jwtSecret);
+        properties.add("bwserp.bootstrap.empresa", () -> "Empresa de integração sintética");
         properties.add("bwserp.bootstrap.nome", () -> "Administrador de integração sintético");
         properties.add("bwserp.bootstrap.email", () -> ADMIN_EMAIL);
         properties.add("bwserp.bootstrap.senha", () -> ADMIN_PASSWORD);
@@ -73,8 +72,9 @@ abstract class PostgresIntegrationTestSupport {
         if (file == null) {
             return null;
         }
-        if (!"PostgresSessionIT".equals(System.getProperty("test"))) {
-            throw new IllegalStateException("Banco externo permitido somente para PostgresSessionIT.");
+        String testes = System.getProperty("test");
+        if (!"PostgresSessionIT".equals(testes) && !GATE_MULTIEMPRESA.equals(testes)) {
+            throw new IllegalStateException("Banco externo permitido somente para os gates 04.1A e 04.2A.");
         }
         var config = new Properties();
         try (var input = Files.newInputStream(Path.of(file))) {
@@ -130,6 +130,18 @@ abstract class PostgresIntegrationTestSupport {
         public String toString() {
             return "ExternalPostgres[configuração omitida]";
         }
+    }
+
+    static String postgresUrl() {
+        return EXTERNAL == null ? POSTGRES.getJdbcUrl() : EXTERNAL.url();
+    }
+
+    static String postgresUsername() {
+        return EXTERNAL == null ? POSTGRES.getUsername() : EXTERNAL.username();
+    }
+
+    static String postgresPassword() {
+        return EXTERNAL == null ? POSTGRES.getPassword() : EXTERNAL.password();
     }
 
     static String adminEmail() {

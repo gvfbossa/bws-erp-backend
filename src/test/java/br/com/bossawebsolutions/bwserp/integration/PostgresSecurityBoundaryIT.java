@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.integration;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import br.com.bossawebsolutions.bwserp.application.dto.ClienteDto;
@@ -117,7 +118,7 @@ class PostgresSecurityBoundaryIT extends PostgresIntegrationTestSupport {
     @Test
     void httpRealValidaJwtPerfilPropriedadeHealthCorsEEndpointsAdministrativos() throws Exception {
         var adminEntity = usuarios.findByEmail(adminEmail()).orElseThrow();
-        var admin = new Operador(adminEntity.getId(), Perfil.ADMIN);
+        var admin = new Operador(adminEntity.getId(), ID_INICIAL, Perfil.ADMIN);
         sensitive.add(adminEntity.getSenhaHash());
         sensitive.add(adminEmail());
         String adminToken = login(adminEmail(), adminPassword());
@@ -176,7 +177,7 @@ class PostgresSecurityBoundaryIT extends PostgresIntegrationTestSupport {
         var seller = usuarioService.criar(admin, new UsuariosDto.Criar("Vendedor proprietário sintético",
                 "owner-" + UUID.randomUUID() + "@example.invalid", "Senha-sintetica-456", Perfil.VENDEDOR));
         usuariosCriados.add(seller.id());
-        UUID cliente = clientes.criar(new Operador(seller.id(), Perfil.VENDEDOR),
+        UUID cliente = clientes.criar(new Operador(seller.id(), ID_INICIAL, Perfil.VENDEDOR),
                 new ClienteDto.Criar("Cliente de propriedade", null, null, TipoCliente.OUTRO)).id();
         clientesCriados.add(cliente);
         var produto = produtos.criar(admin, new ProdutoDto.Criar("SEC-" + UUID.randomUUID(), "Produto segurança",
@@ -185,7 +186,7 @@ class PostgresSecurityBoundaryIT extends PostgresIntegrationTestSupport {
         UUID lote = estoque.entrada(admin, new EstoqueDto.Entrada(produto.id(), "SEC-LOTE-" + UUID.randomUUID(),
                 null, null, new BigDecimal("3.00"), 2)).id();
         lotesCriados.add(lote);
-        UUID venda = vendas.criar(new Operador(seller.id(), Perfil.VENDEDOR), "security-" + UUID.randomUUID(),
+        UUID venda = vendas.criar(new Operador(seller.id(), ID_INICIAL, Perfil.VENDEDOR), "security-" + UUID.randomUUID(),
                 new VendaDto.Criar(cliente, Canal.VENDA_DIRETA,
                         List.of(new VendaDto.Item(produto.id(), 1, null)), null)).valor().id();
         vendasCriadas.add(venda);

@@ -11,6 +11,8 @@ public class BootstrapAdminRunner implements ApplicationRunner {
 
     private final BootstrapAdminService bootstrapAdminService;
 
+    private final String nomeEmpresa;
+
     private final String nome;
 
     private final String email;
@@ -18,10 +20,12 @@ public class BootstrapAdminRunner implements ApplicationRunner {
     private final String senha;
 
     public BootstrapAdminRunner(BootstrapAdminService bootstrapAdminService,
+            @Value("${bwserp.bootstrap.empresa:}") String nomeEmpresa,
             @Value("${bwserp.bootstrap.nome:}") String nome,
             @Value("${bwserp.bootstrap.email:}") String email,
             @Value("${bwserp.bootstrap.senha:}") String senha) {
         this.bootstrapAdminService = bootstrapAdminService;
+        this.nomeEmpresa = nomeEmpresa;
         this.nome = nome;
         this.email = email;
         this.senha = senha;
@@ -29,6 +33,6 @@ public class BootstrapAdminRunner implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        bootstrapAdminService.criarAdministradorSeNecessario(nome, email, senha);
+        bootstrapAdminService.criarAdministradorSeNecessario(nomeEmpresa, nome, email, senha);
     }
 }

@@ -29,15 +29,16 @@ public class ProdutoController {
     }
 
     @GetMapping
-    public Pagina<ProdutoDto.View> listar(@RequestParam(required = false) String nome,
+    public Pagina<ProdutoDto.View> listar(@AuthenticationPrincipal Operador op,
+            @RequestParam(required = false) String nome,
             @RequestParam(required = false) Boolean ativo, @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return service.listar(nome, ativo, page, size);
+        return service.listar(op, nome, ativo, page, size);
     }
 
     @GetMapping("/{id}")
-    public ProdutoDto.View consultar(@PathVariable UUID id) {
-        return service.consultar(id);
+    public ProdutoDto.View consultar(@AuthenticationPrincipal Operador op, @PathVariable UUID id) {
+        return service.consultar(op, id);
     }
 
     @PostMapping

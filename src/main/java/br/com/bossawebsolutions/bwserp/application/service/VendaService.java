@@ -101,16 +101,17 @@ public class VendaService {
             return tx.execute(status -> {
                 // Serializa as chaves por usuário antes de consultar; a constraint é a última defesa.
                 usuarios.bloquearOperador(op);
-                var anterior = repo.findByUsuarioIdAndChaveIdempotencia(op.id(), chave);
+                var anterior = repo.findByEmpresaIdAndUsuarioIdAndChaveIdempotencia(
+                        op.empresaId(), op.id(), chave);
                 if (anterior.isPresent()) {
                     Idempotencia.comparar(anterior.get().getPayloadHash(), resumo);
                     return new Resultado<>(view(anterior.get()), true);
                 }
-                if (d.clienteId() != null && !clientes.obter(d.clienteId()).isAtivo()) {
+                if (d.clienteId() != null && !clientes.obter(op, d.clienteId()).isAtivo()) {
                     throw RegraException.conflito("CLIENTE_INATIVO", "Cliente inativo.");
                 }
                 var alocacoes = estoque.alocar(op, pedidos);
-                var v = new Venda(op.id(), d.clienteId(), d.canal(), clock.instant(), chave, resumo);
+                var v = new Venda(op.empresaId(), op.id(), d.clienteId(), d.canal(), clock.instant(), chave, resumo);
                 for (var a : alocacoes) {
                     var i = new ItemVenda(a.itemId(), v, a.produtoId(), a.loteId(), a.quantidade(), a.valorUnitario(),
                             a.custoUnitario(), op.id());
@@ -139,8 +140,8 @@ public class VendaService {
         } catch (DataIntegrityViolationException e) {
             // Nova transação: a tentativa que violou a constraint já foi revertida.
             return tx.execute(status -> {
-                var original = repo.findByUsuarioIdAndChaveIdempotencia(op.id(), chave)
-                        .orElseThrow(() -> RegraException.conflito("CONFLITO", "Conflito ao registrar venda."));
+                var original = repo.findByEmpresaIdAndUsuarioIdAndChaveIdempotencia(
+                        op.empresaId(), op.id(), chave).orElseThrow(() -> RegraException.conflito("CONFLITO", "Conflito ao registrar venda."));
                 Idempotencia.comparar(original.getPayloadHash(), resumo);
                 return new Resultado<>(view(original), true);
             });
@@ -148,13 +149,14 @@ public class VendaService {
     }
 
     private Venda obter(Operador op, UUID id, boolean lock) {
-        var v = (lock ? repo.bloquear(id) : repo.findById(id)).orElseThrow(RegraException::ausente);
+        var v = (lock ? repo.bloquear(id, op.empresaId()) : repo.findByIdAndEmpresaId(id, op.empresaId()))
+                .orElseThrow(RegraException::ausente);
         op.exigirDono(v.getUsuarioId());
         return v;
     }
 
     private PagamentoDto.Resumo financeiro(Venda v) {
-        var f = recebimentos.resumo(v.getId(), v.getValorTotal());
+        var f = recebimentos.resumo(v.getEmpresaId(), v.getId(), v.getValorTotal());
         return v.getStatus() == StatusVenda.CANCELADA ? new PagamentoDto.Resumo(f.totalPago(), Valores.ZERO, f.status(),
                 f.pagamentos()) : f;
     }
@@ -177,7 +179,7 @@ public class VendaService {
         if (inicio != null && fim != null && inicio.isAfter(fim)) {
             throw RegraException.validacao("PERIODO_INVALIDO", "Período inválido.");
         }
-        Specification<Venda> s = (r, q, cb) -> cb.conjunction();
+        Specification<Venda> s = (r, q, cb) -> cb.equal(r.get("empresaId"), op.empresaId());
         if (!op.admin()) {
             s = s.and((r, q, cb) -> cb.equal(r.get("usuarioId"), op.id()));
         }
@@ -199,7 +201,7 @@ public class VendaService {
             s = s.and((r, q, cb) -> cb.equal(r.get("clienteId"), cliente));
         }
         var pagina = repo.findAll(s, Pagina.pedido(page, size));
-        var totais = recebimentos.totaisRecebidos(pagina.getContent().stream().map(v -> v.getId()).toList());
+        var totais = recebimentos.totaisRecebidos(op.empresaId(), pagina.getContent().stream().map(Venda::getId).toList());
         return Pagina.de(pagina.map(v -> {
             var pago = totais.getOrDefault(v.getId(), Valores.ZERO);
             var saldo = v.getStatus() == StatusVenda.CANCELADA ? Valores.ZERO : v.getValorTotal().subtract(pago);
@@ -248,7 +250,7 @@ public class VendaService {
             if (v.getStatus() == StatusVenda.CANCELADA) {
                 return view(v);
             }
-            if (recebimentos.totalRecebido(v.getId()).signum() != 0) {
+            if (recebimentos.totalRecebido(op.empresaId(), v.getId()).signum() != 0) {
                 throw RegraException.conflito("VENDA_COM_PAGAMENTOS", "Estorne os pagamentos antes do cancelamento.");
             }
             estoque.devolver(op, v.getItens().stream().map(i -> new Devolucao(i.getId(), i.getLoteId(),
@@ -261,9 +263,11 @@ public class VendaService {
     @Transactional(readOnly = true)
     public Indicadores indicadores(Operador op, Instant inicio, Instant fim) {
         UUID dono = op.admin() ? null : op.id();
-        var receita = repo.faturamento(inicio, fim, dono).setScale(2);
-        var custo = repo.custo(inicio, fim, dono).setScale(2);
-        return new Indicadores(receita, repo.recebimentos(inicio, fim, dono).setScale(2), repo.totalConfirmado(dono)
-                .subtract(repo.totalRecebido(dono)).setScale(2), custo, receita.subtract(custo));
+        var receita = repo.faturamento(op.empresaId(), inicio, fim, dono).setScale(2);
+        var custo = repo.custo(op.empresaId(), inicio, fim, dono).setScale(2);
+        var recebidoNoPeriodo = repo.recebimentos(op.empresaId(), inicio, fim, dono).setScale(2);
+        var saldoAReceber = repo.totalConfirmado(op.empresaId(), dono)
+                .subtract(repo.totalRecebido(op.empresaId(), dono)).setScale(2);
+        return new Indicadores(receita, recebidoNoPeriodo, saldoAReceber, custo, receita.subtract(custo));
     }
 }

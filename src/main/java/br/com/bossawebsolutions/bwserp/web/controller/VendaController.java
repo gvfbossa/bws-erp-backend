@@ -40,7 +40,7 @@ public class VendaController {
     }
 
     @Operation(summary = "Confirmar venda",
-            description = "Idempotência por operador e chave; primeira criação retorna 201, repetição retorna 200; conteúdo divergente retorna 409. Total calculado no servidor.")
+            description = "Idempotência por empresa, operador e chave; primeira criação retorna 201, repetição retorna 200; conteúdo divergente retorna 409. Total calculado no servidor.")
     @ApiResponses({ @ApiResponse(responseCode = "201", description = "Venda criada",
             content = @Content(schema = @Schema(implementation = View.class))), @ApiResponse(responseCode = "200",
             description = "Venda original", content = @Content(schema = @Schema(implementation = View.class))) })
@@ -70,7 +70,7 @@ public class VendaController {
     }
 
     @Operation(summary = "Registrar recebimento manual",
-            description = "Idempotência por venda, operador e chave. Novo recebimento de venda sem cliente deve quitar integralmente o saldo, inclusive após estorno; parcial retorna 409. Repetição retorna o pagamento original sem novo lançamento. Não executa transação bancária.")
+            description = "Idempotência por empresa, venda, operador e chave. Novo recebimento de venda sem cliente deve quitar integralmente o saldo, inclusive após estorno; parcial retorna 409. Repetição retorna o pagamento original sem novo lançamento. Não executa transação bancária.")
     @ApiResponses({ @ApiResponse(responseCode = "201", description = "Recebimento criado",
             content = @Content(schema = @Schema(implementation = PagamentoDto.View.class))),
             @ApiResponse(responseCode = "200", description = "Recebimento original",

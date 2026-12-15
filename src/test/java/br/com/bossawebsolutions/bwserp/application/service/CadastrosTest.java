@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.application.service;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import br.com.bossawebsolutions.bwserp.application.dto.ClienteDto;
@@ -23,9 +24,9 @@ import org.mockito.ArgumentCaptor;
 
 class CadastrosTest {
 
-    Operador admin = new Operador(UUID.randomUUID(), Perfil.ADMIN);
+    Operador admin = new Operador(UUID.randomUUID(), ID_INICIAL, Perfil.ADMIN);
 
-    Operador vendedor = new Operador(UUID.randomUUID(), Perfil.VENDEDOR);
+    Operador vendedor = new Operador(UUID.randomUUID(), ID_INICIAL, Perfil.VENDEDOR);
 
     @Test
     void vendedorCadastraClienteSemDocumentoEInativaSemExcluir() {
@@ -35,7 +36,7 @@ class CadastrosTest {
         var view = service.criar(vendedor, new ClienteDto.Criar("Cliente sintético", null, null, TipoCliente.OUTRO));
         var c = ArgumentCaptor.forClass(Cliente.class);
         verify(repo).saveAndFlush(c.capture());
-        when(repo.findById(view.id())).thenReturn(Optional.of(c.getValue()));
+        when(repo.findByIdAndEmpresaId(view.id(), ID_INICIAL)).thenReturn(Optional.of(c.getValue()));
         assertThat(service.editar(vendedor, view.id(), new ClienteDto.Editar(null, null, null, null, false,
                 view.version())).ativo()).isFalse();
         assertThat(c.getValue().getCreatedBy()).isEqualTo(vendedor.id());
@@ -58,7 +59,7 @@ class CadastrosTest {
     void naoTornaLotesExistentesPereciveisSemValidade() {
         var repo = mock(ProdutoRepository.class);
         var p = EntidadesFixture.produto(false);
-        when(repo.bloquear(p.getId())).thenReturn(Optional.of(p));
+        when(repo.bloquear(p.getId(), ID_INICIAL)).thenReturn(Optional.of(p));
         var service = new ProdutoService(repo, Mappers.getMapper(ProdutoMapper.class));
         assertThatThrownBy(() -> service.editar(admin, p.getId(), new ProdutoDto.Editar(null, null, null, null, null,
                 true, null))).isInstanceOf(RegraException.class);

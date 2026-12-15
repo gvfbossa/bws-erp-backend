@@ -27,21 +27,21 @@ public class ProdutoService {
         this.mapper = mapper;
     }
 
-    public Produto obter(UUID id) {
-        return repo.findById(id).orElseThrow(RegraException::ausente);
+    public Produto obter(Operador op, UUID id) {
+        return repo.findByIdAndEmpresaId(id, op.empresaId()).orElseThrow(RegraException::ausente);
     }
 
-    public ProdutoDto.View consultar(UUID id) {
-        return mapper.view(obter(id));
+    public ProdutoDto.View consultar(Operador op, UUID id) {
+        return mapper.view(obter(op, id));
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public Produto bloquear(UUID id) {
-        return repo.bloquear(id).orElseThrow(RegraException::ausente);
+    public Produto bloquear(Operador op, UUID id) {
+        return repo.bloquear(id, op.empresaId()).orElseThrow(RegraException::ausente);
     }
 
-    public Pagina<ProdutoDto.View> listar(String nome, Boolean ativo, int page, int size) {
-        Specification<Produto> spec = (root, q, cb) -> cb.conjunction();
+    public Pagina<ProdutoDto.View> listar(Operador op, String nome, Boolean ativo, int page, int size) {
+        Specification<Produto> spec = (root, q, cb) -> cb.equal(root.get("empresaId"), op.empresaId());
         if (nome != null && !nome.isBlank()) {
             String termo = nome.toLowerCase(Locale.ROOT).replace("!", "!!").replace("%", "!%").replace("_", "!_");
             spec = spec.and((r, q, cb) -> cb.like(cb.lower(r.get("nome")), "%" + termo + "%", '!'));
@@ -55,14 +55,14 @@ public class ProdutoService {
     @Transactional
     public ProdutoDto.View criar(Operador op, ProdutoDto.Criar d) {
         op.exigirAdmin();
-        var e = new Produto(d.sku(), d.nome(), d.descricao(), d.pesoGramas(), d.precoVenda(), d.perecivel(), op.id());
+        var e = new Produto(op.empresaId(), d.sku(), d.nome(), d.descricao(), d.pesoGramas(), d.precoVenda(), d.perecivel(), op.id());
         return mapper.view(repo.saveAndFlush(e));
     }
 
     @Transactional
     public ProdutoDto.View editar(Operador op, UUID id, ProdutoDto.Editar d) {
         op.exigirAdmin();
-        var e = bloquear(id);
+        var e = bloquear(op, id);
         e.atualizar(d.nome(), d.sku(), d.precoVenda(), d.descricao(), d.pesoGramas(), d.perecivel(), d.ativo(),
                 op.id());
         return mapper.view(e);

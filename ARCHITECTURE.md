@@ -257,3 +257,16 @@ ficam no filtro/adaptador HTTP; cookie não autentica módulos comerciais. Prazo
 fluxo HTTP e configuração em API_CONTRACT.md. O frontend ainda precisa integrar
 esse contrato em trabalho autorizado próprio; nenhuma implementação frontend
 foi feita neste bloco. Nenhuma abstração de multiempresa foi antecipada.
+
+## Fase 04 — Bloco 04.2A: SaaS multiempresa
+
+Uma aplicação Spring Boot usa um schema PostgreSQL compartilhado. `Empresa`
+tem UUID, situação e auditoria. `RegistroEmpresa` mapeia a FK imutável na
+aplicação para cada registro empresarial e de sessão. O principal `Operador`
+carrega o identificador da empresa derivado no servidor. Casos de uso propagam
+esse contexto explicitamente, inclusive nas projeções, filtros de paginação e
+locks. A leitura global de identidade por email/UUID e a localização do refresh
+pelo digest servem à autenticação. A sessão bloqueada é buscada por empresa,
+usuário e ID. A edição de usuários bloqueia somente os usuários da empresa,
+ordenados por UUID, e preserva a ordem usuário → sessão na revogação.
+FKs compostas reforçam os escopos dos relacionamentos e da auditoria.

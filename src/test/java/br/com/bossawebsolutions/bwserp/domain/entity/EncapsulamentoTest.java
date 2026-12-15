@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.domain.entity;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.*;
 
 import br.com.bossawebsolutions.bwserp.domain.enums.Canal;
@@ -28,7 +29,8 @@ class EncapsulamentoTest {
     private final Instant instante = Instant.parse("2026-12-07T12:00:00Z");
 
     static Stream<Class<? extends Registro>> entidades() {
-        return Stream.of(Registro.class, Usuario.class, Cliente.class, Produto.class, Lote.class, MovEstoque.class,
+        return Stream.of(Registro.class, RegistroEmpresa.class, Empresa.class, Usuario.class, Cliente.class, Produto.class,
+                Lote.class, MovEstoque.class,
                 Venda.class, ItemVenda.class, Pagamento.class, Sessao.class, RefreshToken.class);
     }
 
@@ -47,7 +49,7 @@ class EncapsulamentoTest {
     }
 
     private Venda venda() {
-        return new Venda(autor, UUID.randomUUID(), Canal.VENDA_DIRETA, instante, "fixture", "sintetico");
+        return new Venda(ID_INICIAL, autor, UUID.randomUUID(), Canal.VENDA_DIRETA, instante, "fixture", "sintetico");
     }
 
     private ItemVenda item(Venda venda, Produto produto, Lote lote) {
@@ -112,7 +114,7 @@ class EncapsulamentoTest {
         assertThat(venda.getMotivoCancelamento()).isEqualTo("Cancelamento sintético");
         assertThat(venda.getCanceladaEm()).isEqualTo(instante);
         assertThat(venda.getCanceladaPor()).isEqualTo(autor);
-        var pagamento = new Pagamento(venda.getId(), autor, new BigDecimal("12.00"), Forma.PIX, instante, "fixture",
+        var pagamento = new Pagamento(ID_INICIAL, venda.getId(), autor, new BigDecimal("12.00"), Forma.PIX, instante, "fixture",
                 "sintetico");
         pagamento.estornar("Estorno sintético", instante, autor);
         pagamento.estornar("Repetição", instante.plusSeconds(1), UUID.randomUUID());

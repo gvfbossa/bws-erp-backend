@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.integration;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import br.com.bossawebsolutions.bwserp.application.dto.EstoqueDto.Pedido;
@@ -104,7 +105,7 @@ class PostgresQueryMeasurementIT extends PostgresIntegrationTestSupport {
     @Test
     void listagemUsaConsultaDeConteudoContagemEAggregacaoConstantePorPagina() {
         var adminRecord = usuarios.findByEmail(adminEmail()).orElseThrow();
-        var admin = new Operador(adminRecord.getId(), Perfil.ADMIN);
+        var admin = new Operador(adminRecord.getId(), ID_INICIAL, Perfil.ADMIN);
         var fixtures = new PostgresFixtures(jdbc, admin.id());
         clienteId = fixtures.cliente();
         produtoId = fixtures.produto("SQL-" + UUID.randomUUID().toString().replace("-", "").toUpperCase());
@@ -145,7 +146,7 @@ class PostgresQueryMeasurementIT extends PostgresIntegrationTestSupport {
         }
 
         iniciarMedicao();
-        var vazia = vendas.listar(new Operador(UUID.randomUUID(), Perfil.VENDEDOR), null, null, null, null,
+        var vazia = vendas.listar(new Operador(UUID.randomUUID(), ID_INICIAL, Perfil.VENDEDOR), null, null, null, null,
                 null, 0, 20);
         assertThat(vazia.content()).isEmpty();
         // Spring Data infere total zero da primeira página vazia sem count SQL.
@@ -166,7 +167,7 @@ class PostgresQueryMeasurementIT extends PostgresIntegrationTestSupport {
     @Test
     void medeCarregamentoEagerEmListagensDeLotesEMovimentacoes() {
         var adminRecord = usuarios.findByEmail(adminEmail()).orElseThrow();
-        var admin = new Operador(adminRecord.getId(), Perfil.ADMIN);
+        var admin = new Operador(adminRecord.getId(), ID_INICIAL, Perfil.ADMIN);
         var fixtures = new PostgresFixtures(jdbc, admin.id());
         for (int index = 0; index < 120; index++) {
             UUID produto = fixtures.produto("EAGER-" + UUID.randomUUID().toString().replace("-", "").toUpperCase());
@@ -199,7 +200,7 @@ class PostgresQueryMeasurementIT extends PostgresIntegrationTestSupport {
                 registrar(entidade + "-sem-graph", caso.tamanho(), statistics.getPrepareStatementCount());
             }
             iniciarMedicao();
-            var lotes = estoque.listar(null, null, null, null, 0, caso.tamanho());
+            var lotes = estoque.listar(admin, null, null, null, null, 0, caso.tamanho());
             long loteStatements = statistics.getPrepareStatementCount();
             assertThat(lotes.content()).hasSize(caso.registros());
             assertThat(loteStatements).as("SQL para listar %d lotes com produtos distintos", caso.tamanho())
@@ -209,7 +210,7 @@ class PostgresQueryMeasurementIT extends PostgresIntegrationTestSupport {
             registrar("lotes-com-graph", caso.tamanho(), loteStatements);
 
             iniciarMedicao();
-            var movimentos = estoque.movimentacoes(null, null, null, 0, caso.tamanho());
+            var movimentos = estoque.movimentacoes(admin, null, null, null, 0, caso.tamanho());
             long movimentoStatements = statistics.getPrepareStatementCount();
             assertThat(movimentos.content()).hasSize(caso.registros());
             assertThat(movimentoStatements).as("SQL para listar %d movimentos com lotes distintos", caso.tamanho())
@@ -217,16 +218,16 @@ class PostgresQueryMeasurementIT extends PostgresIntegrationTestSupport {
             assertThat(SqlCapture.statements().getFirst()).contains("join lote", "join produto", "fetch first");
             registrar("movimentos-com-graph", caso.tamanho(), movimentoStatements);
         }
-        medirConstante("saldos", () -> estoque.saldos(null, 0, 20), 2);
-        medirConstante("estoque-baixo", () -> estoque.baixos(10), 2);
-        medirConstante("alerta-vencidos", () -> estoque.alertas(true), 2);
-        medirConstante("alerta-vencer", () -> estoque.alertas(false), 2);
+        medirConstante("saldos", () -> estoque.saldos(admin, null, 0, 20), 2);
+        medirConstante("estoque-baixo", () -> estoque.baixos(admin, 10), 2);
+        medirConstante("alerta-vencidos", () -> estoque.alertas(admin, true), 2);
+        medirConstante("alerta-vencer", () -> estoque.alertas(admin, false), 2);
     }
 
     @Test
     void associacoesRepetidasEPaginasFinaisPreservamCardinalidadeELocks() {
         var adminRecord = usuarios.findByEmail(adminEmail()).orElseThrow();
-        var admin = new Operador(adminRecord.getId(), Perfil.ADMIN);
+        var admin = new Operador(adminRecord.getId(), ID_INICIAL, Perfil.ADMIN);
         var fixtures = new PostgresFixtures(jdbc, admin.id());
         produtoId = fixtures.produto();
         for (int index = 0; index < 40; index++) {
@@ -237,25 +238,25 @@ class PostgresQueryMeasurementIT extends PostgresIntegrationTestSupport {
             }
         }
         iniciarMedicao();
-        var primeira = estoque.listar(produtoId, null, null, null, 0, 20);
+        var primeira = estoque.listar(admin, produtoId, null, null, null, 0, 20);
         assertThat(primeira.totalElements()).isEqualTo(40);
         assertThat(statistics.getPrepareStatementCount()).isEqualTo(2);
         registrar("lotes-produto-repetido", 20, 2);
         iniciarMedicao();
-        var segunda = estoque.listar(produtoId, null, null, null, 1, 20);
+        var segunda = estoque.listar(admin, produtoId, null, null, null, 1, 20);
         assertThat(segunda.totalElements()).isEqualTo(40);
         assertThat(segunda.content().stream().map(v -> v.id()).toList())
                 .doesNotContainAnyElementsOf(primeira.content().stream().map(v -> v.id()).toList());
         assertThat(statistics.getPrepareStatementCount()).isEqualTo(2);
         iniciarMedicao();
-        var todos = estoque.listar(produtoId, null, null, null, 0, 100);
+        var todos = estoque.listar(admin, produtoId, null, null, null, 0, 100);
         assertThat(todos.content()).hasSize(40);
         assertThat(todos.totalElements()).isEqualTo(40);
         assertThat(statistics.getPrepareStatementCount()).isEqualTo(1);
         registrar("lotes-pagina-incompleta", 40, 1);
         for (int size : List.of(1, 20, 100)) {
             iniciarMedicao();
-            assertThat(estoque.movimentacoes(null, null, null, 0, size).content()).hasSize(size);
+            assertThat(estoque.movimentacoes(admin, null, null, null, 0, size).content()).hasSize(size);
             assertThat(statistics.getPrepareStatementCount()).isEqualTo(2);
             registrar("movimentos-lotes-repetidos", size, 2);
         }

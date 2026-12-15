@@ -12,7 +12,7 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "cliente")
-public class Cliente extends Registro {
+public class Cliente extends RegistroEmpresa {
 
     @Column(nullable = false, length = 160)
     private String nome;
@@ -37,7 +37,8 @@ public class Cliente extends Registro {
     protected Cliente() {
     }
 
-    public Cliente(String nome, String documento, String telefone, TipoCliente tipo, UUID autor) {
+    public Cliente(UUID empresaId, String nome, String documento, String telefone, TipoCliente tipo, UUID autor) {
+        super(empresaId);
         this.nome = nome.strip();
         this.documento = documento;
         this.telefone = telefone;

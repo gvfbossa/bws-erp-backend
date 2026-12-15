@@ -13,19 +13,28 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface UsuarioRepository extends JpaRepository<Usuario, UUID>, JpaSpecificationExecutor<Usuario> {
 
+    Optional<Usuario> findByIdAndEmpresaId(UUID id, UUID empresaId);
+
     Optional<Usuario> findByEmail(String email);
+
+    boolean existsByEmail(String email);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from Usuario u where u.email = :email")
     Optional<Usuario> bloquearPorEmail(String email);
 
-    boolean existsByPerfilAndAtivoTrue(Perfil perfil);
+    boolean existsByEmpresaIdAndPerfilAndAtivoTrue(UUID empresaId, Perfil perfil);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from Usuario u where u.id=:id and u.empresaId=:empresaId")
+    Optional<Usuario> bloquear(UUID id, UUID empresaId);
+
+    // Exclusivo da autenticação, antes de identificar a empresa.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from Usuario u where u.id=:id")
-    Optional<Usuario> bloquear(UUID id);
+    Optional<Usuario> bloquearIdentidade(UUID id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select u from Usuario u order by u.id")
-    List<Usuario> bloquearTodos();
+    @Query("select u from Usuario u where u.empresaId=:empresaId order by u.id")
+    List<Usuario> bloquearEmpresa(UUID empresaId);
 }

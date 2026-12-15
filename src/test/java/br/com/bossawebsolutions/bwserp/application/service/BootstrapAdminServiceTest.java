@@ -10,14 +10,15 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
 import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
+import br.com.bossawebsolutions.bwserp.domain.repository.EmpresaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
-import java.util.Optional;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,8 @@ class BootstrapAdminServiceTest {
 
     private final JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
 
+    private final EmpresaRepository empresas = mock(EmpresaRepository.class);
+
     private final UsuarioRepository usuarios = mock(UsuarioRepository.class);
 
     private final PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
@@ -40,7 +43,7 @@ class BootstrapAdminServiceTest {
     private final PreparedStatement statement = mock(PreparedStatement.class);
 
     private final BootstrapAdminService service = new BootstrapAdminService(jdbcTemplate, usuarios, passwordEncoder,
-            VALIDATOR_FACTORY.getValidator());
+            VALIDATOR_FACTORY.getValidator(), empresas);
 
     @BeforeEach
     void configuraLockTransacional() throws Exception {
@@ -58,14 +61,16 @@ class BootstrapAdminServiceTest {
 
     @Test
     void criaPrimeiroAdministradorNormalizadoEComSenhaBCrypt() throws Exception {
-        when(usuarios.existsByPerfilAndAtivoTrue(Perfil.ADMIN)).thenReturn(false);
-        when(usuarios.findByEmail("admin@example.invalid")).thenReturn(Optional.empty());
+        when(usuarios.existsByEmpresaIdAndPerfilAndAtivoTrue(Empresa.ID_INICIAL, Perfil.ADMIN)).thenReturn(false);
+        when(usuarios.existsByEmail("admin@example.invalid")).thenReturn(false);
         when(passwordEncoder.encode("senha-sintetica-123")).thenReturn("hash-bcrypt-sintetico");
         when(usuarios.saveAndFlush(any(Usuario.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        service.criarAdministradorSeNecessario("  Administrador local  ", "Admin@Example.Invalid",
+        service.criarAdministradorSeNecessario("Empresa sintética", "  Administrador local  ", "Admin@Example.Invalid",
                 "senha-sintetica-123");
 
+        verify(empresas).saveAndFlush(org.mockito.ArgumentMatchers.argThat(empresa ->
+                empresa.getId().equals(Empresa.ID_INICIAL) && empresa.getNome().equals("Empresa sintética")));
         var administrador = org.mockito.ArgumentCaptor.forClass(Usuario.class);
         verify(usuarios).saveAndFlush(administrador.capture());
         assertThat(administrador.getValue().getNome()).isEqualTo("Administrador local");
@@ -80,22 +85,22 @@ class BootstrapAdminServiceTest {
 
     @Test
     void naoValidaNemAlteraCredenciaisQuandoJaExisteAdministradorAtivo() {
-        when(usuarios.existsByPerfilAndAtivoTrue(Perfil.ADMIN)).thenReturn(true);
+        when(usuarios.existsByEmpresaIdAndPerfilAndAtivoTrue(Empresa.ID_INICIAL, Perfil.ADMIN)).thenReturn(true);
 
-        service.criarAdministradorSeNecessario("", "email inválido", "");
+        service.criarAdministradorSeNecessario("Empresa sintética", "", "email inválido", "");
 
-        verify(usuarios, never()).findByEmail(any());
+        verify(usuarios, never()).existsByEmail(any());
         verify(usuarios, never()).saveAndFlush(any());
         verifyNoInteractions(passwordEncoder);
     }
 
     @Test
     void falhaSemExporValoresQuandoConfiguracaoObrigatoriaEstaAusenteOuInvalida() {
-        when(usuarios.existsByPerfilAndAtivoTrue(Perfil.ADMIN)).thenReturn(false);
+        when(usuarios.existsByEmpresaIdAndPerfilAndAtivoTrue(Empresa.ID_INICIAL, Perfil.ADMIN)).thenReturn(false);
 
-        assertThatThrownBy(() -> service.criarAdministradorSeNecessario("", "", ""))
+        assertThatThrownBy(() -> service.criarAdministradorSeNecessario("Empresa sintética", "", "", ""))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Configuração obrigatória do administrador inicial inválida.")
+                .hasMessage("Configuração obrigatória da empresa ou do administrador inicial inválida.")
                 .hasMessageNotContaining("senha")
                 .hasMessageNotContaining("email")
                 .hasMessageNotContaining("hash");
@@ -106,11 +111,11 @@ class BootstrapAdminServiceTest {
 
     @Test
     void rejeitaSenhaAcimaDeSetentaEDoisBytesUtf8() {
-        when(usuarios.existsByPerfilAndAtivoTrue(Perfil.ADMIN)).thenReturn(false);
+        when(usuarios.existsByEmpresaIdAndPerfilAndAtivoTrue(Empresa.ID_INICIAL, Perfil.ADMIN)).thenReturn(false);
 
-        assertThatThrownBy(() -> service.criarAdministradorSeNecessario("Administrador", "admin@example.invalid",
+        assertThatThrownBy(() -> service.criarAdministradorSeNecessario("Empresa sintética", "Administrador", "admin@example.invalid",
                 "á".repeat(37))).isInstanceOf(IllegalStateException.class)
-                .hasMessage("Configuração obrigatória do administrador inicial inválida.");
+                .hasMessage("Configuração obrigatória da empresa ou do administrador inicial inválida.");
 
         verify(usuarios, never()).saveAndFlush(any());
         verifyNoInteractions(passwordEncoder);
@@ -118,12 +123,12 @@ class BootstrapAdminServiceTest {
 
     @Test
     void naoSobrescreveUsuarioExistenteComEmailConfigurado() {
-        when(usuarios.existsByPerfilAndAtivoTrue(Perfil.ADMIN)).thenReturn(false);
-        when(usuarios.findByEmail("admin@example.invalid")).thenReturn(Optional.of(mock(Usuario.class)));
+        when(usuarios.existsByEmpresaIdAndPerfilAndAtivoTrue(Empresa.ID_INICIAL, Perfil.ADMIN)).thenReturn(false);
+        when(usuarios.existsByEmail("admin@example.invalid")).thenReturn(true);
 
-        assertThatThrownBy(() -> service.criarAdministradorSeNecessario("Administrador", "admin@example.invalid",
+        assertThatThrownBy(() -> service.criarAdministradorSeNecessario("Empresa sintética", "Administrador", "admin@example.invalid",
                 "senha-sintetica-123")).isInstanceOf(IllegalStateException.class)
-                .hasMessage("Configuração obrigatória do administrador inicial inválida.");
+                .hasMessage("Configuração obrigatória da empresa ou do administrador inicial inválida.");
 
         verify(usuarios, never()).saveAndFlush(any());
         verifyNoInteractions(passwordEncoder);

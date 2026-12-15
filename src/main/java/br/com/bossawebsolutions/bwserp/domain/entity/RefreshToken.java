@@ -9,7 +9,7 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "refresh_token")
-public class RefreshToken extends Registro {
+public class RefreshToken extends RegistroEmpresa {
 
     @Column(nullable = false, updatable = false)
     private UUID sessaoId;
@@ -27,7 +27,7 @@ public class RefreshToken extends Registro {
     }
 
     public RefreshToken(Sessao sessao, String digest, Instant agora) {
-        super(agora);
+        super(sessao.getEmpresaId(), agora);
         this.sessaoId = sessao.getId();
         this.digest = digest;
         this.geracao = sessao.getGeracao();

@@ -17,12 +17,12 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "lote", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_lote_produto_codigo", columnNames = { "produto_id", "codigo" }),
-        @UniqueConstraint(name = "uq_lote_id_produto", columnNames = { "id", "produto_id" })
+        @UniqueConstraint(name = "uk_lote_produto_codigo", columnNames = { "empresa_id", "produto_id", "codigo" }),
+        @UniqueConstraint(name = "uq_lote_id_produto", columnNames = { "empresa_id", "id", "produto_id" })
 }, indexes = {
         @Index(name = "ix_lote_produto_id", columnList = "produto_id,id")
 })
-public class Lote extends Registro {
+public class Lote extends RegistroEmpresa {
 
     @ManyToOne(optional = false)
     @JoinColumn(name = "produto_id", nullable = false,
@@ -51,6 +51,7 @@ public class Lote extends Registro {
 
     public Lote(Produto produto, String codigo, LocalDate fabricacao, LocalDate validade, BigDecimal custoUnitario,
             UUID autor) {
+        super(produto.getEmpresaId());
         this.produto = produto;
         this.codigo = codigo;
         this.fabricacao = fabricacao;

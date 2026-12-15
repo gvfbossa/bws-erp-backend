@@ -16,6 +16,8 @@ import br.com.bossawebsolutions.bwserp.application.service.EstoqueService;
 import br.com.bossawebsolutions.bwserp.application.service.ProdutoService;
 import br.com.bossawebsolutions.bwserp.application.service.UsuarioService;
 import br.com.bossawebsolutions.bwserp.application.service.VendaService;
+import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
+import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
 import br.com.bossawebsolutions.bwserp.domain.enums.Canal;
 import br.com.bossawebsolutions.bwserp.domain.enums.Forma;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
@@ -23,6 +25,7 @@ import br.com.bossawebsolutions.bwserp.domain.enums.StatusPagamento;
 import br.com.bossawebsolutions.bwserp.domain.enums.StatusVenda;
 import br.com.bossawebsolutions.bwserp.domain.enums.TipoCliente;
 import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
+import br.com.bossawebsolutions.bwserp.domain.repository.EmpresaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -58,6 +61,7 @@ class PostgresRollbackAndFinancialIT extends PostgresIntegrationTestSupport {
     private final DashboardService dashboard;
     private final UsuarioService usuarioService;
     private final UsuarioRepository usuarios;
+    private final EmpresaRepository empresas;
     private final Clock clock;
     private final List<UUID> produtoIds = new ArrayList<>();
     private final List<UUID> loteIds = new ArrayList<>();
@@ -69,7 +73,7 @@ class PostgresRollbackAndFinancialIT extends PostgresIntegrationTestSupport {
     @Autowired
     PostgresRollbackAndFinancialIT(JdbcTemplate jdbc, ClienteService clientes, ProdutoService produtos,
             EstoqueService estoque, VendaService vendas, DashboardService dashboard,
-            UsuarioService usuarioService, UsuarioRepository usuarios, Clock clock) {
+            UsuarioService usuarioService, UsuarioRepository usuarios, EmpresaRepository empresas, Clock clock) {
         this.jdbc = jdbc;
         this.clientes = clientes;
         this.produtos = produtos;
@@ -78,13 +82,16 @@ class PostgresRollbackAndFinancialIT extends PostgresIntegrationTestSupport {
         this.dashboard = dashboard;
         this.usuarioService = usuarioService;
         this.usuarios = usuarios;
+        this.empresas = empresas;
         this.clock = clock;
     }
 
     @BeforeEach
     void iniciarOperadorEClock() {
-        var bootstrap = usuarios.findByEmail(adminEmail()).orElseThrow();
-        admin = new Operador(bootstrap.getId(), Perfil.ADMIN);
+        var empresa = empresas.saveAndFlush(new Empresa("Empresa sintética de finanças"));
+        var operador = usuarios.saveAndFlush(new Usuario(empresa.getId(), "Admin sintético",
+                UUID.randomUUID() + "@example.invalid", "hash-sintetico", Perfil.ADMIN, null));
+        admin = new Operador(operador.getId(), empresa.getId(), Perfil.ADMIN);
         setClock(Instant.parse("2026-05-10T15:30:00.123456Z"));
     }
 
@@ -103,6 +110,10 @@ class PostgresRollbackAndFinancialIT extends PostgresIntegrationTestSupport {
         usuarioIds.forEach(id -> jdbc.update("delete from usuario where id = ?", id));
         produtoIds.forEach(id -> jdbc.update("delete from produto where id = ?", id));
         clienteIds.forEach(id -> jdbc.update("delete from cliente where id = ?", id));
+        if (admin != null) {
+            jdbc.update("delete from usuario where id = ?", admin.id());
+            jdbc.update("delete from empresa where id = ?", admin.empresaId());
+        }
         vendaIds.clear();
         loteIds.clear();
         produtoIds.clear();
@@ -278,18 +289,18 @@ class PostgresRollbackAndFinancialIT extends PostgresIntegrationTestSupport {
         clienteIds.add(cliente1.id());
         clienteIds.add(cliente2.id());
         UUID lote = entrada(produtoEscapado.id(), "QUERY-LOTE", BigDecimal.ONE, 7, null, null);
-        var vendasPagina = produtos.listar("!%_", true, 0, 1);
+        var vendasPagina = produtos.listar(admin, "!%_", true, 0, 1);
         assertThat(vendasPagina.content()).extracting(ProdutoDto.View::id).containsExactly(produtoEscapado.id());
         assertThat(vendasPagina.totalElements()).isEqualTo(1);
-        assertThat(clientes.listar("!%_", true, 0, 10).content()).extracting(ClienteDto.View::id)
+        assertThat(clientes.listar(admin, "!%_", true, 0, 10).content()).extracting(ClienteDto.View::id)
                 .containsExactly(cliente1.id());
-        assertThat(clientes.listar("inexistente", true, 0, 10).content()).isEmpty();
-        assertThat(estoque.listar(produtoEscapado.id(), null, null, 5, 0, 1).content())
+        assertThat(clientes.listar(admin, "inexistente", true, 0, 10).content()).isEmpty();
+        assertThat(estoque.listar(admin, produtoEscapado.id(), null, null, 5, 0, 1).content())
                 .extracting(EstoqueDto.LoteView::id).containsExactly(lote);
-        assertThat(estoque.listar(produtoEscapado.id(), null, null, 8, 0, 10).content()).isEmpty();
-        assertThat(estoque.movimentacoes(lote, null, null, 0, 10).totalElements()).isEqualTo(1);
-        assertThat(estoque.saldos(produtoEscapado.id(), 0, 10).content()).hasSize(1);
-        assertThat(estoque.baixos(7).content()).extracting(e -> e.produtoId()).contains(produtoEscapado.id());
+        assertThat(estoque.listar(admin, produtoEscapado.id(), null, null, 8, 0, 10).content()).isEmpty();
+        assertThat(estoque.movimentacoes(admin, lote, null, null, 0, 10).totalElements()).isEqualTo(1);
+        assertThat(estoque.saldos(admin, produtoEscapado.id(), 0, 10).content()).hasSize(1);
+        assertThat(estoque.baixos(admin, 7).content()).extracting(e -> e.produtoId()).contains(produtoEscapado.id());
 
         var perecivel = produtos.criar(admin, new ProdutoDto.Criar("QUERY-PERISHABLE-" + UUID.randomUUID(),
                 "Produto alertas validade", null, null, new BigDecimal("2.00"), true));
@@ -298,9 +309,9 @@ class PostgresRollbackAndFinancialIT extends PostgresIntegrationTestSupport {
                 LocalDate.of(2026, 4, 1), LocalDate.of(2026, 5, 9));
         UUID venceBreve = entrada(perecivel.id(), "QUERY-SOON-" + UUID.randomUUID(), BigDecimal.ONE, 2,
                 LocalDate.of(2026, 5, 1), LocalDate.of(2026, 5, 17));
-        assertThat(estoque.alertas(true).content()).extracting(EstoqueDto.LoteView::id).contains(vencido)
+        assertThat(estoque.alertas(admin, true).content()).extracting(EstoqueDto.LoteView::id).contains(vencido)
                 .doesNotContain(venceBreve);
-        assertThat(estoque.alertas(false).content()).extracting(EstoqueDto.LoteView::id).contains(venceBreve)
+        assertThat(estoque.alertas(admin, false).content()).extracting(EstoqueDto.LoteView::id).contains(venceBreve)
                 .doesNotContain(vencido);
 
         UUID vendaId = criarVenda(cliente1.id(), produtoEscapado.id(), 1, "query-sale");
@@ -308,7 +319,7 @@ class PostgresRollbackAndFinancialIT extends PostgresIntegrationTestSupport {
                 "query-vendedor-" + UUID.randomUUID() + "@example.invalid", "senha-sintetica-segura-123",
                 Perfil.VENDEDOR));
         usuarioIds.add(vendedorView.id());
-        var vendedor = new Operador(vendedorView.id(), Perfil.VENDEDOR);
+        var vendedor = new Operador(vendedorView.id(), admin.empresaId(), Perfil.VENDEDOR);
         var vendaDoVendedor = vendas.criar(vendedor, "query-vendedor-sale-" + UUID.randomUUID(),
                 venda(cliente1.id(), produtoEscapado.id(), 1)).valor().id();
         vendaIds.add(vendaDoVendedor);
@@ -321,13 +332,13 @@ class PostgresRollbackAndFinancialIT extends PostgresIntegrationTestSupport {
                 cliente1.id(), 0, 10).content()).extracting(VendaDto.Lista::id).containsExactly(vendaDoVendedor);
         assertThat(vendas.listar(admin, dataVenda, dataVenda, Canal.VENDA_DIRETA, StatusVenda.CONFIRMADA,
                 cliente1.id(), 0, 1).content()).hasSize(1);
-        assertThat(produtos.listar("%", true, 0, 10).content()).extracting(ProdutoDto.View::id)
+        assertThat(produtos.listar(admin, "%", true, 0, 10).content()).extracting(ProdutoDto.View::id)
                 .contains(produtoEscapado.id());
-        assertThat(produtos.listar("_", true, 0, 10).content()).extracting(ProdutoDto.View::id)
+        assertThat(produtos.listar(admin, "_", true, 0, 10).content()).extracting(ProdutoDto.View::id)
                 .contains(produtoEscapado.id());
-        assertThat(clientes.listar("%", true, 0, 10).content()).extracting(ClienteDto.View::id)
+        assertThat(clientes.listar(admin, "%", true, 0, 10).content()).extracting(ClienteDto.View::id)
                 .contains(cliente1.id());
-        assertThat(clientes.listar("_", true, 0, 10).content()).extracting(ClienteDto.View::id)
+        assertThat(clientes.listar(admin, "_", true, 0, 10).content()).extracting(ClienteDto.View::id)
                 .contains(cliente1.id());
         var vazio = vendas.listar(admin, null, null, null, null, cliente2.id(), 0, 10);
         assertThat(vazio.content()).isEmpty();

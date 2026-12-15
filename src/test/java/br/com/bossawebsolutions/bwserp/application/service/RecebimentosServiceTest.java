@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.application.service;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import br.com.bossawebsolutions.bwserp.application.dto.PagamentoDto.Criar;
@@ -31,7 +32,7 @@ class RecebimentosServiceTest {
 
     RecebimentosService service = new RecebimentosService(repo, clock);
 
-    Operador admin = new Operador(UUID.randomUUID(), Perfil.ADMIN);
+    Operador admin = new Operador(UUID.randomUUID(), ID_INICIAL, Perfil.ADMIN);
 
     UUID venda = UUID.randomUUID();
 
@@ -41,7 +42,7 @@ class RecebimentosServiceTest {
 
     @BeforeEach
     void setup() {
-        when(repo.findByVendaIdOrderByRecebidoEmAscIdAsc(venda)).thenAnswer(i -> pagamentos);
+        when(repo.findByEmpresaIdAndVendaIdOrderByRecebidoEmAscIdAsc(ID_INICIAL, venda)).thenAnswer(i -> pagamentos);
         when(repo.saveAndFlush(any())).thenAnswer(i -> {
             Pagamento p = i.getArgument(0);
             pagamentos.add(p);
@@ -51,29 +52,29 @@ class RecebimentosServiceTest {
 
     @BeforeEach
     void configurarConsultaAgregadaDoRepositorioSimulado() {
-        when(repo.totaisRecebidos(anyCollection())).thenAnswer(i -> List.of(new TotalRecebidoProjection(venda,
+        when(repo.totaisRecebidos(eq(ID_INICIAL), anyCollection())).thenAnswer(i -> List.of(new TotalRecebidoProjection(venda,
                 pagamentos.stream().filter(p -> p.getStatus() == StatusPagamento.RECEBIDO).map(p -> p.getValor())
                 .reduce(new BigDecimal("0.00"), BigDecimal::add))));
     }
 
     @Test
     void parcialSaldoEExcesso() {
-        assertThat(service.resumo(venda, total).status()).isEqualTo(StatusFinanceiro.PENDENTE);
+        assertThat(service.resumo(ID_INICIAL, venda, total).status()).isEqualTo(StatusFinanceiro.PENDENTE);
         service.receber(venda, total, true, true, admin, "pag1", new Criar(Forma.PIX, new BigDecimal("50.00")));
-        var resumo = service.resumo(venda, total);
+        var resumo = service.resumo(ID_INICIAL, venda, total);
         assertThat(resumo.status()).isEqualTo(StatusFinanceiro.PARCIAL);
         assertThat(resumo.saldoAReceber()).isEqualByComparingTo("70.00");
         assertThatThrownBy(() -> service.receber(venda, total, true, true, admin, "pag2", new Criar(Forma.PIX,
                 new BigDecimal("71.00")))).isInstanceOf(RegraException.class);
         service.receber(venda, total, true, true, admin, "pag3", new Criar(Forma.DINHEIRO, new BigDecimal("70.00")));
-        assertThat(service.resumo(venda, total).status()).isEqualTo(StatusFinanceiro.PAGO);
+        assertThat(service.resumo(ID_INICIAL, venda, total).status()).isEqualTo(StatusFinanceiro.PAGO);
     }
 
     @Test
     void repeticaoNaoDuplicaEPayloadDiferenteConflita() {
         var d = new Criar(Forma.PIX, new BigDecimal("50.00"));
         var primeiro = service.receber(venda, total, true, true, admin, "pag1", d);
-        when(repo.findByVendaIdAndUsuarioIdAndChaveIdempotencia(venda, admin.id(), "pag1"))
+        when(repo.findByEmpresaIdAndVendaIdAndUsuarioIdAndChaveIdempotencia(ID_INICIAL, venda, admin.id(), "pag1"))
                 .thenReturn(Optional.of(pagamentos.getFirst()));
         var repetido = service.receber(venda, total, true, true, admin, "pag1", d);
         assertThat(repetido.repetido()).isTrue();
@@ -88,9 +89,9 @@ class RecebimentosServiceTest {
         var d = new Criar(Forma.PIX, new BigDecimal("50.00"));
         service.receber(venda, total, true, true, admin, "pag1", d);
         var p = pagamentos.getFirst();
-        when(repo.findById(p.getId())).thenReturn(Optional.of(p));
+        when(repo.findByIdAndEmpresaId(p.getId(), ID_INICIAL)).thenReturn(Optional.of(p));
         service.estornar(venda, p.getId(), admin, "Correção sintética");
-        assertThat(service.resumo(venda, total).totalPago()).isEqualByComparingTo("0.00");
+        assertThat(service.resumo(ID_INICIAL, venda, total).totalPago()).isEqualByComparingTo("0.00");
         assertThat(p.getEstornadoPor()).isEqualTo(admin.id());
         assertThat(p.getEstornadoEm()).isEqualTo(clock.instant());
         assertThat(p.getValor()).isEqualByComparingTo("50.00");
@@ -100,12 +101,12 @@ class RecebimentosServiceTest {
 
     @Test
     void rejeitaEstornoDeOutraVendaEVendedor() {
-        var p = new Pagamento(UUID.randomUUID(), admin.id(), new BigDecimal("50.00"), Forma.PIX, clock.instant(),
+        var p = new Pagamento(ID_INICIAL, UUID.randomUUID(), admin.id(), new BigDecimal("50.00"), Forma.PIX, clock.instant(),
                 "fixture", "resumo-sintetico");
-        when(repo.findById(p.getId())).thenReturn(Optional.of(p));
+        when(repo.findByIdAndEmpresaId(p.getId(), ID_INICIAL)).thenReturn(Optional.of(p));
         assertThatThrownBy(() -> service.estornar(venda, p.getId(), admin, "Motivo"))
                 .isInstanceOf(RegraException.class);
-        assertThatThrownBy(() -> service.estornar(venda, p.getId(), new Operador(UUID.randomUUID(), Perfil.VENDEDOR),
+        assertThatThrownBy(() -> service.estornar(venda, p.getId(), new Operador(UUID.randomUUID(), ID_INICIAL, Perfil.VENDEDOR),
                 "Motivo")).isInstanceOf(RegraException.class);
     }
 
@@ -118,13 +119,13 @@ class RecebimentosServiceTest {
 
     @Test
     void validaExcessoUsandoSomaAgregadaSemCarregarHistorico() {
-        when(repo.totaisRecebidos(List.of(venda))).thenReturn(List.of(new TotalRecebidoProjection(venda,
+        when(repo.totaisRecebidos(ID_INICIAL, List.of(venda))).thenReturn(List.of(new TotalRecebidoProjection(venda,
                 new BigDecimal("50.00"))));
         assertThatThrownBy(() -> service.receber(venda, total, true, true, admin, "excesso", new Criar(Forma.PIX,
                 new BigDecimal("71.00")))).isInstanceOfSatisfying(RegraException.class, e -> assertThat(e.code)
                 .isEqualTo("PAGAMENTO_EXCEDENTE"));
-        verify(repo).totaisRecebidos(List.of(venda));
-        verify(repo, never()).findByVendaIdOrderByRecebidoEmAscIdAsc(any());
+        verify(repo).totaisRecebidos(ID_INICIAL, List.of(venda));
+        verify(repo, never()).findByEmpresaIdAndVendaIdOrderByRecebidoEmAscIdAsc(eq(ID_INICIAL), any());
         verify(repo, never()).saveAndFlush(any());
     }
 }

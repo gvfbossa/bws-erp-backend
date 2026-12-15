@@ -1,12 +1,17 @@
 package br.com.bossawebsolutions.bwserp.integration;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import br.com.bossawebsolutions.bwserp.BwserpApplication;
+import br.com.bossawebsolutions.bwserp.application.service.AuthService;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.exception.FlywayValidateException;
@@ -39,10 +44,10 @@ class PostgresFlywayIT extends PostgresIntegrationTestSupport {
 
     @Test
     void migrationsAplicamNoBancoVazioReiniciamSemReaplicarEProibemClean() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("2");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("3");
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class))
-                .isEqualTo(2);
+                .isEqualTo(3);
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         assertThat(environment.getProperty("spring.flyway.clean-disabled", Boolean.class)).isTrue();
         assertThat(environment.getProperty("spring.jpa.open-in-view", Boolean.class)).isFalse();
@@ -106,17 +111,110 @@ class PostgresFlywayIT extends PostgresIntegrationTestSupport {
         }
     }
 
+    @Test
+    void v3AtribuiEmpresaAosDadosDaV2PreservandoRegistrosESessao() throws Exception {
+        String database = criarBancoIndependente();
+        try {
+            String url = urlDoBanco(database);
+            configurarFlyway(url).target("2").load().migrate();
+            JdbcTemplate legado = jdbc(url);
+            UUID usuario = UUID.randomUUID();
+            UUID produto = UUID.randomUUID();
+            UUID lote = UUID.randomUUID();
+            UUID cliente = UUID.randomUUID();
+            UUID venda = UUID.randomUUID();
+            UUID item = UUID.randomUUID();
+            UUID sessao = UUID.randomUUID();
+            String refresh = Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(UUID.randomUUID().toString().substring(0, 32).getBytes(StandardCharsets.US_ASCII));
+
+            legado.update("""
+                insert into usuario (id, created_at, updated_at, nome, email, senha_hash, perfil, ativo)
+                values (?, now(), now(), 'Admin legado', 'legado@example.invalid', 'hash-sintetico', 'ADMIN', true)
+                """, usuario);
+            legado.update("""
+                insert into produto (id, created_at, updated_at, created_by, updated_by, sku, nome,
+                    preco_venda, perecivel, ativo)
+                values (?, now(), now(), ?, ?, 'SKU-LEGADO', 'Produto legado', 10, false, true)
+                """, produto, usuario, usuario);
+            legado.update("""
+                insert into cliente (id, created_at, updated_at, nome, tipo, ativo, version)
+                values (?, now(), now(), 'Cliente legado', 'OUTRO', true, 7)
+                """, cliente);
+            legado.update("""
+                insert into lote (id, created_at, updated_at, produto_id, codigo, custo_unitario, saldo_atual, version)
+                values (?, now(), now(), ?, 'LEGADO', 2, 4, 3)
+                """, lote, produto);
+            legado.update("""
+                insert into venda (id, created_at, updated_at, usuario_id, cliente_id, data_venda, canal, status,
+                    valor_total, chave_idempotencia, payload_hash)
+                values (?, now(), now(), ?, ?, now(), 'VENDA_DIRETA', 'CONFIRMADA', 10, 'v-legada', repeat('a', 64))
+                """, venda, usuario, cliente);
+            legado.update("""
+                insert into item_venda (id, created_at, updated_at, venda_id, lote_id, produto_id, quantidade,
+                    valor_unitario, custo_unitario_snapshot)
+                values (?, now(), now(), ?, ?, ?, 1, 10, 2)
+                """, item, venda, lote, produto);
+            legado.update("""
+                insert into pagamento (id, created_at, updated_at, venda_id, usuario_id, valor, forma, recebido_em,
+                    status, chave_idempotencia, payload_hash)
+                values (?, now(), now(), ?, ?, 2, 'PIX', now(), 'RECEBIDO', 'p-legado', repeat('b', 64))
+                """, UUID.randomUUID(), venda, usuario);
+            legado.update("""
+                insert into mov_estoque (id, created_at, updated_at, lote_id, usuario_id, tipo, delta_quantidade)
+                values (?, now(), now(), ?, ?, 'ENTRADA', 5)
+                """, UUID.randomUUID(), lote, usuario);
+            legado.update("""
+                insert into mov_estoque (id, created_at, updated_at, lote_id, item_venda_id, usuario_id, tipo,
+                    delta_quantidade)
+                values (?, now(), now(), ?, ?, ?, 'SAIDA', -1)
+                """, UUID.randomUUID(), lote, item, usuario);
+            legado.update("""
+                insert into sessao (id, created_at, updated_at, usuario_id, expira_em, ultima_atividade, geracao)
+                values (?, now(), now(), ?, now() + interval '24 hours', now(), 0)
+                """, sessao, usuario);
+            legado.update("""
+                insert into refresh_token (id, created_at, updated_at, sessao_id, digest, geracao)
+                values (?, now(), now(), ?, ?, 0)
+                """, UUID.randomUUID(), sessao, AuthService.digest(refresh));
+
+            var tabelas = List.of("usuario", "produto", "cliente", "lote", "venda", "item_venda", "pagamento",
+                    "mov_estoque", "sessao", "refresh_token");
+            var assinaturas = tabelas.stream().map(tabela -> assinatura(legado, tabela)).toList();
+            assertThat(configurarFlyway(url).load().migrate().migrationsExecuted).isEqualTo(1);
+            assertThat(tabelas.stream().map(tabela -> assinatura(legado, tabela)).toList()).isEqualTo(assinaturas);
+            for (String tabela : tabelas) {
+                assertThat(legado.queryForList("select distinct empresa_id from " + tabela, UUID.class))
+                        .containsExactly(ID_INICIAL);
+            }
+            assertThat(legado.queryForList("select id from empresa where ativo", UUID.class)).containsExactly(ID_INICIAL);
+            try (var context = reiniciarAplicacao(url)) {
+                var auth = context.getBean(AuthService.class);
+                assertThat(auth.autenticar(usuario, sessao).getEmpresaId()).isEqualTo(ID_INICIAL);
+                assertThat(auth.refresh(refresh).token().usuario().id()).isEqualTo(usuario);
+                assertThat(legado.queryForObject("select count(*) from usuario", Integer.class)).isEqualTo(1);
+            }
+        } finally {
+            removerBanco(database);
+        }
+    }
+
+    private static String assinatura(JdbcTemplate banco, String tabela) {
+        return banco.queryForObject("select md5(string_agg((to_jsonb(t) - 'empresa_id')::text, ',' order by id)) "
+                + "from " + tabela + " t", String.class);
+    }
+
     private org.springframework.context.ConfigurableApplicationContext reiniciarAplicacao(String url) {
         return new SpringApplicationBuilder(BwserpApplication.class)
                 .web(org.springframework.boot.WebApplicationType.SERVLET)
                 .properties("spring.main.banner-mode=off")
-                .run("--server.port=0", "--spring.datasource.url=" + url,
-                        "--spring.datasource.username=" + POSTGRES.getUsername(),
-                        "--spring.datasource.password=" + POSTGRES.getPassword(),
+                .run("--server.port=0", "--server.address=127.0.0.1", "--spring.datasource.url=" + url,
+                        "--spring.datasource.username=" + postgresUsername(),
+                        "--spring.datasource.password=" + postgresPassword(),
                         "--spring.jpa.hibernate.ddl-auto=validate", "--spring.jpa.open-in-view=false",
                         "--spring.flyway.enabled=true", "--spring.flyway.clean-disabled=true",
                         "--bwserp.jwt-secret=" + jwtSecret(),
-                        "--bwserp.bootstrap.nome=Administrador de teste sintético",
+                        "--bwserp.bootstrap.empresa=Empresa sintética", "--bwserp.bootstrap.nome=Administrador de teste sintético",
                         "--bwserp.bootstrap.email=" + adminEmail(),
                         "--bwserp.bootstrap.senha=" + adminPassword());
     }
@@ -131,17 +229,19 @@ class PostgresFlywayIT extends PostgresIntegrationTestSupport {
     }
 
     private void migrar(String url) {
-        Flyway.configure()
-                .dataSource(url, POSTGRES.getUsername(), POSTGRES.getPassword())
+        configurarFlyway(url).load().migrate();
+    }
+
+    private org.flywaydb.core.api.configuration.FluentConfiguration configurarFlyway(String url) {
+        return Flyway.configure()
+                .dataSource(url, postgresUsername(), postgresPassword())
                 .locations("classpath:db/migration")
-                .cleanDisabled(true)
-                .load()
-                .migrate();
+                .cleanDisabled(true);
     }
 
     private String criarBancoIndependente() throws SQLException {
         String database = "bwserp_it_" + UUID.randomUUID().toString().replace("-", "");
-        try (Connection connection = conectar(POSTGRES.getJdbcUrl());
+        try (Connection connection = conectar(postgresUrl());
                 var statement = connection.createStatement()) {
             statement.execute("create database " + identificador(database));
         }
@@ -149,23 +249,23 @@ class PostgresFlywayIT extends PostgresIntegrationTestSupport {
     }
 
     private void removerBanco(String database) throws SQLException {
-        try (Connection connection = conectar(POSTGRES.getJdbcUrl());
+        try (Connection connection = conectar(postgresUrl());
                 var statement = connection.createStatement()) {
             statement.execute("drop database if exists " + identificador(database) + " with (force)");
         }
     }
 
     private Connection conectar(String url) throws SQLException {
-        return DriverManager.getConnection(url, POSTGRES.getUsername(), POSTGRES.getPassword());
+        return DriverManager.getConnection(url, postgresUsername(), postgresPassword());
     }
 
     private String urlDoBanco(String database) {
-        return databaseUrl.replaceFirst("/bwserp_it(?=\\?|$)", "/" + database);
+        return databaseUrl.replaceFirst("/[^/?]+(?=\\?|$)", "/" + database);
     }
 
     private JdbcTemplate jdbc(String url) {
         var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
-                url, POSTGRES.getUsername(), POSTGRES.getPassword());
+                url, postgresUsername(), postgresPassword());
         source.setDriverClassName("org.postgresql.Driver");
         return new JdbcTemplate(source);
     }

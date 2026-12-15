@@ -23,12 +23,12 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "venda", uniqueConstraints = @UniqueConstraint(name = "uk_venda_usuario_chave",
-        columnNames = { "usuario_id", "chave_idempotencia" }), indexes = {
+        columnNames = { "empresa_id", "usuario_id", "chave_idempotencia" }), indexes = {
         @Index(name = "ix_venda_usuario_data", columnList = "usuario_id,data_venda"),
         @Index(name = "ix_venda_cliente", columnList = "cliente_id"),
         @Index(name = "ix_venda_data", columnList = "data_venda")
 })
-public class Venda extends Registro {
+public class Venda extends RegistroEmpresa {
 
     @Column(nullable = false)
     private UUID usuarioId;
@@ -73,8 +73,9 @@ public class Venda extends Registro {
     protected Venda() {
     }
 
-    public Venda(UUID usuarioId, UUID clienteId, Canal canal, Instant dataVenda, String chaveIdempotencia,
+    public Venda(UUID empresaId, UUID usuarioId, UUID clienteId, Canal canal, Instant dataVenda, String chaveIdempotencia,
             String payloadHash) {
+        super(empresaId);
         this.usuarioId = usuarioId;
         this.clienteId = clienteId;
         this.canal = canal;

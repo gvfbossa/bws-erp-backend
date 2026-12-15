@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.application.service;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -56,44 +57,44 @@ class FluxoIsoladoTest {
     @Test
     void fefoRecebimentoEstornoCancelamentoEPrecoHistorico() {
         var clock = Clock.fixed(Instant.parse("2026-11-27T12:00:00Z"), ZoneOffset.UTC);
-        var admin = new Operador(UUID.randomUUID(), Perfil.ADMIN);
-        var vendedor = new Operador(UUID.randomUUID(), Perfil.VENDEDOR);
+        var admin = new Operador(UUID.randomUUID(), ID_INICIAL, Perfil.ADMIN);
+        var vendedor = new Operador(UUID.randomUUID(), ID_INICIAL, Perfil.VENDEDOR);
         var usuarioRepo = mock(UsuarioRepository.class);
         var operador = EntidadesFixture.usuario(Perfil.VENDEDOR);
         EntidadesFixture.identificar(operador, vendedor.id());
         var administrador = EntidadesFixture.usuario(Perfil.VENDEDOR);
         EntidadesFixture.identificar(administrador, admin.id());
         administrador.atualizar(null, Perfil.ADMIN, null, null);
-        when(usuarioRepo.bloquear(vendedor.id())).thenReturn(Optional.of(operador));
-        when(usuarioRepo.bloquear(admin.id())).thenReturn(Optional.of(administrador));
+        when(usuarioRepo.bloquear(vendedor.id(), ID_INICIAL)).thenReturn(Optional.of(operador));
+        when(usuarioRepo.bloquear(admin.id(), ID_INICIAL)).thenReturn(Optional.of(administrador));
         var usuarios = new UsuarioService(usuarioRepo, mock(PasswordEncoder.class),
                 Mappers.getMapper(UsuarioMapper.class),
                 mock(SessaoRepository.class), clock);
         var produtoRepo = mock(ProdutoRepository.class);
         var produtos = new ProdutoService(produtoRepo, Mappers.getMapper(ProdutoMapper.class));
         var produto = EntidadesFixture.produto(true);
-        when(produtoRepo.bloquear(produto.getId())).thenReturn(Optional.of(produto));
+        when(produtoRepo.bloquear(produto.getId(), ID_INICIAL)).thenReturn(Optional.of(produto));
         var clienteRepo = mock(ClienteRepository.class);
         var clientes = new ClienteService(clienteRepo, Mappers.getMapper(ClienteMapper.class));
         var cliente = EntidadesFixture.cliente();
-        when(clienteRepo.findById(cliente.getId())).thenReturn(Optional.of(cliente));
+        when(clienteRepo.findByIdAndEmpresaId(cliente.getId(), ID_INICIAL)).thenReturn(Optional.of(cliente));
         var loteRepo = mock(LoteRepository.class);
         var movimentoRepo = mock(MovEstoqueRepository.class);
         var estoque = new EstoqueService(loteRepo, movimentoRepo, produtos, clock);
         var a = new Lote(produto, "A", null, LocalDate.of(2026, 11, 28), new BigDecimal("2.00"), admin.id());
         var b = new Lote(produto, "B", null, LocalDate.of(2026, 12, 1), new BigDecimal("3.00"), admin.id());
-        when(loteRepo.bloquearProduto(produto.getId())).thenReturn(List.of(b, a));
+        when(loteRepo.bloquearProduto(produto.getId(), ID_INICIAL)).thenReturn(List.of(b, a));
         for (var l : List.of(a, b)) {
-            when(loteRepo.bloquear(l.getId())).thenReturn(Optional.of(l));
-            when(loteRepo.produtoId(l.getId())).thenReturn(Optional.of(produto.getId()));
+            when(loteRepo.bloquear(l.getId(), ID_INICIAL)).thenReturn(Optional.of(l));
+            when(loteRepo.produtoId(l.getId(), ID_INICIAL)).thenReturn(Optional.of(produto.getId()));
         }
         estoque.entrada(admin, new Entrada(produto.getId(), "A", null, a.getValidade(), a.getCustoUnitario(), 10));
         estoque.entrada(admin, new Entrada(produto.getId(), "B", null, b.getValidade(), b.getCustoUnitario(), 90));
         var pagamentoRepo = mock(PagamentoRepository.class);
         var recebidos = new ArrayList<Pagamento>();
-        when(pagamentoRepo.findByVendaIdOrderByRecebidoEmAscIdAsc(any())).thenAnswer(i -> recebidos);
-        when(pagamentoRepo.totaisRecebidos(anyCollection()))
-                .thenAnswer(i -> List.of(new TotalRecebidoProjection(i.<Collection<UUID>>getArgument(0).iterator()
+        when(pagamentoRepo.findByEmpresaIdAndVendaIdOrderByRecebidoEmAscIdAsc(eq(ID_INICIAL), any())).thenAnswer(i -> recebidos);
+        when(pagamentoRepo.totaisRecebidos(eq(ID_INICIAL), anyCollection()))
+                .thenAnswer(i -> List.of(new TotalRecebidoProjection(i.<Collection<UUID>>getArgument(1).iterator()
                 .next(), recebidos.stream().filter(p -> p.getStatus() == StatusPagamento.RECEBIDO)
                 .map(p -> p.getValor()).reduce(Valores.ZERO, BigDecimal::add))));
         when(pagamentoRepo.saveAndFlush(any())).thenAnswer(i -> {
@@ -127,13 +128,13 @@ class FluxoIsoladoTest {
         produtos.editar(admin, produto.getId(), new ProdutoDto.Editar(null, null, null, null, new BigDecimal("9.00"),
                 null, null));
         var v = salvas.getFirst();
-        when(vendaRepo.findById(v.getId())).thenReturn(Optional.of(v));
-        when(vendaRepo.bloquear(v.getId())).thenReturn(Optional.of(v));
+        when(vendaRepo.findByIdAndEmpresaId(v.getId(), ID_INICIAL)).thenReturn(Optional.of(v));
+        when(vendaRepo.bloquear(v.getId(), ID_INICIAL)).thenReturn(Optional.of(v));
         assertThat(vendas.consultar(vendedor, v.getId()).valorTotal()).isEqualByComparingTo("120.00");
         assertThat(vendas.consultar(vendedor, v.getId()).itens()).allSatisfy(i -> assertThat(i.valorUnitario())
                 .isEqualByComparingTo("6.00"));
         var p = recebidos.getFirst();
-        when(pagamentoRepo.findById(p.getId())).thenReturn(Optional.of(p));
+        when(pagamentoRepo.findByIdAndEmpresaId(p.getId(), ID_INICIAL)).thenReturn(Optional.of(p));
         vendas.estornar(admin, v.getId(), p.getId(), "Correção sintética");
         assertThat(vendas.cancelar(admin, v.getId(), "Cancelamento sintético").financeiro().saldoAReceber())
                 .isEqualByComparingTo("0.00");

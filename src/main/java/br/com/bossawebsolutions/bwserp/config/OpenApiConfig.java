@@ -22,7 +22,8 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration
 @OpenAPIDefinition(info = @Info(title = "BWS ERP", version = "v1",
-        description = "Backend monoempresa. Recebimentos manuais, valores em BRL, instantes UTC e validade local America/Sao_Paulo."),
+        description = "Backend multiempresa. A sessão autenticada define a empresa. ADMIN e VENDEDOR atuam no próprio contexto. "
+                + "UUIDs de outra empresa são tratados como ausentes. Valores em BRL, instantes UTC e validade local America/Sao_Paulo."),
         security = @SecurityRequirement(name = "bearerAuth"))
 @SecurityScheme(name = "bearerAuth", type = SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")
 @SecurityScheme(name = "refreshCookie", type = SecuritySchemeType.APIKEY, in = SecuritySchemeIn.COOKIE,

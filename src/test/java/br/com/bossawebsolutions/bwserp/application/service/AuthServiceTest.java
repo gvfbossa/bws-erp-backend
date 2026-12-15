@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.application.service;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -9,6 +10,7 @@ import br.com.bossawebsolutions.bwserp.application.mapper.UsuarioMapper;
 import br.com.bossawebsolutions.bwserp.domain.entity.RefreshToken;
 import br.com.bossawebsolutions.bwserp.domain.entity.Sessao;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
+import br.com.bossawebsolutions.bwserp.domain.repository.EmpresaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.RefreshTokenRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.SessaoRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
@@ -40,8 +42,15 @@ class AuthServiceTest {
 
     RefreshTokenRepository tokens = mock(RefreshTokenRepository.class);
 
+    EmpresaRepository empresas = mock(EmpresaRepository.class);
+
     AuthService service = new AuthService(repo, encoder, jwt, Mappers.getMapper(UsuarioMapper.class), clock,
-            sessoes, tokens);
+            sessoes, tokens, empresas);
+
+    @org.junit.jupiter.api.BeforeEach
+    void ativaEmpresa() {
+        when(empresas.existsByIdAndAtivoTrue(ID_INICIAL)).thenReturn(true);
+    }
 
     @Test
     void senhaErradaEInativoNaoGeramToken() {
@@ -130,16 +139,16 @@ class AuthServiceTest {
     @Test
     void rotacaoConsomeAnteriorEReplayRevogaFamiliaSemEmitirOutroToken() {
         var u = EntidadesFixture.usuario(Perfil.VENDEDOR);
-        var sessao = new Sessao(u.getId(), clock.instant());
+        var sessao = new Sessao(ID_INICIAL, u.getId(), clock.instant());
         String bruto = "a".repeat(43);
         String digest = AuthService.digest(bruto);
         var registro = new RefreshToken(sessao, digest, clock.instant());
         when(tokens.sessaoDoToken(digest)).thenReturn(Optional.of(sessao.getId()));
         when(sessoes.usuarioDaSessao(sessao.getId())).thenReturn(Optional.of(u.getId()));
-        when(repo.bloquear(u.getId())).thenReturn(Optional.of(u));
-        when(repo.findById(u.getId())).thenReturn(Optional.of(u));
-        when(sessoes.bloquear(sessao.getId())).thenReturn(Optional.of(sessao));
-        when(tokens.findByDigest(digest)).thenReturn(Optional.of(registro));
+        when(repo.bloquearIdentidade(u.getId())).thenReturn(Optional.of(u));
+        when(repo.findByIdAndEmpresaId(u.getId(), ID_INICIAL)).thenReturn(Optional.of(u));
+        when(sessoes.bloquear(sessao.getId(), ID_INICIAL, u.getId())).thenReturn(Optional.of(sessao));
+        when(tokens.findByDigestAndEmpresaId(digest, ID_INICIAL)).thenReturn(Optional.of(registro));
         when(jwt.encode(any())).thenReturn(Jwt.withTokenValue("access-sintetico").header("alg", "HS256").subject("sintetico").build());
         var resultado = service.refresh(bruto);
         assertThat(resultado.refreshToken()).isNotEqualTo(bruto);
@@ -148,9 +157,9 @@ class AuthServiceTest {
         var ordem = inOrder(repo, sessoes, tokens);
         ordem.verify(tokens).sessaoDoToken(digest);
         ordem.verify(sessoes).usuarioDaSessao(sessao.getId());
-        ordem.verify(repo).bloquear(u.getId());
-        ordem.verify(sessoes).bloquear(sessao.getId());
-        ordem.verify(tokens).findByDigest(digest);
+        ordem.verify(repo).bloquearIdentidade(u.getId());
+        ordem.verify(sessoes).bloquear(sessao.getId(), ID_INICIAL, u.getId());
+        ordem.verify(tokens).findByDigestAndEmpresaId(digest, ID_INICIAL);
         assertThatThrownBy(() -> service.refresh(bruto)).isInstanceOf(AutenticacaoException.class);
         assertThat(sessao.getRevogadaEm()).isEqualTo(clock.instant());
         verify(jwt, times(1)).encode(any());
@@ -159,18 +168,18 @@ class AuthServiceTest {
     @Test
     void sessaoExpiradaOuDeOutroUsuarioNaoAutorizaAccess() {
         var u = EntidadesFixture.usuario(Perfil.VENDEDOR);
-        var sessao = new Sessao(u.getId(), clock.instant().minusSeconds(8 * 3600));
-        when(repo.bloquear(u.getId())).thenReturn(Optional.of(u));
-        when(sessoes.bloquear(sessao.getId())).thenReturn(Optional.of(sessao));
+        var sessao = new Sessao(ID_INICIAL, u.getId(), clock.instant().minusSeconds(8 * 3600));
+        when(repo.bloquearIdentidade(u.getId())).thenReturn(Optional.of(u));
+        when(sessoes.bloquear(sessao.getId(), ID_INICIAL, u.getId())).thenReturn(Optional.of(sessao));
         assertThatThrownBy(() -> service.autenticar(u.getId(), sessao.getId()))
                 .isInstanceOf(AutenticacaoException.class);
-        var outra = new Sessao(UUID.randomUUID(), clock.instant());
-        when(sessoes.bloquear(outra.getId())).thenReturn(Optional.of(outra));
+        var outra = new Sessao(ID_INICIAL, UUID.randomUUID(), clock.instant());
+        when(sessoes.bloquear(outra.getId(), ID_INICIAL, u.getId())).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.autenticar(u.getId(), outra.getId()))
                 .isInstanceOf(AutenticacaoException.class);
-        var revogada = new Sessao(u.getId(), clock.instant());
+        var revogada = new Sessao(ID_INICIAL, u.getId(), clock.instant());
         revogada.revogar(clock.instant());
-        when(sessoes.bloquear(revogada.getId())).thenReturn(Optional.of(revogada));
+        when(sessoes.bloquear(revogada.getId(), ID_INICIAL, u.getId())).thenReturn(Optional.of(revogada));
         assertThatThrownBy(() -> service.autenticar(u.getId(), revogada.getId()))
                 .isInstanceOf(AutenticacaoException.class);
     }

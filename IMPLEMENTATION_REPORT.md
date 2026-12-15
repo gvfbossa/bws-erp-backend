@@ -1,5 +1,26 @@
 # BWS ERP — relatório incremental da Fase 1
 
+## Fase 04 — Bloco 04.2A — SaaS multiempresa
+
+A autorização vigente define 04.2A como a implementação do backend multiempresa.
+O Bloco 00 registra a proposta histórica de recuperação de operações. A V3
+atribui o legado monoempresa integralmente à empresa inicial e conserva a
+identidade e os dados originais. O principal passa a carregar a empresa
+verificada pela sessão persistida. Os DTOs e JWT mantêm o formato anterior.
+A unicidade de SKU e as chaves de idempotência incluem a empresa. O email
+normalizado continua globalmente único. O bootstrap cria a empresa inicial
+e o primeiro ADMIN sob lock advisory e transação.
+
+Validação offline no isolamento de desenvolvimento de E05A-DEV-01.
+313 testes direcionados e 392 isolados no build limpo, sem falhas, erros
+ou ignorados. O gate local com duas empresas teve quatro erros de
+inicialização por indisponibilidade do Docker, antes dos casos SQL.
+Na homologação externa informada pelo responsável, 75 de 76 testes passaram,
+com uma falha e zero erros ou ignorados. A fixture de refresh agora usa uma
+geração livre na sessão de destino para exercitar a FK multiempresa e exigir
+`23503`. A reexecução permanece pendente. Comando e detalhes no
+[relatório 04.2A](RELATORIO_FASE_04_BLOCO_02A.md).
+
 ## Fase 04 — Bloco 04.1A — encerrado no escopo homologado
 
 ### Encerramento técnico — homologação PostgreSQL concluída

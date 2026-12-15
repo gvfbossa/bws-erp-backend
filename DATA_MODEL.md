@@ -203,3 +203,20 @@ usuário/expiração protegem a persistência. V1 preservada integralmente. Nenh
 refresh bruto, IP, User-Agent ou identidade de empresa é armazenado. O histórico
 de tokens consumidos é conservado; não foi introduzida rotina de expurgo.
 Homologação real da V2 permanece pendente do gate PostgreSQL 17 do 04.1A.
+
+## Fase 04 — Bloco 04.2A: modelo vigente a partir da V3
+
+`empresa` contém UUID, nome, ativo e auditoria. Usuário, cliente, produto,
+lote, venda, item, pagamento, movimento, sessão e refresh exigem `empresa_id`.
+A PK UUID permanece global. FKs compostas incluem a empresa, inclusive nos
+atores de auditoria, estornos e cancelamentos, e nos pares lote/produto e
+item/lote. SKU é único por empresa. Email de autenticação e digest de refresh
+continuam globalmente únicos. Unicidades de lote e idempotência passam a
+incluir a empresa. Índices iniciados por empresa apoiam consultas paginadas,
+agregações e a busca de administradores ativos.
+
+V1 e V2 são preservadas. A V3 vincula os registros legados à empresa
+`00000000-0000-4000-8000-000000000001`, chamada `Empresa inicial`.
+Preserva IDs, auditoria original, versões, valores, saldos, hashes e sessões.
+Em banco vazio, o bootstrap cria a empresa reservada com o nome configurado.
+A migração é transacional e valida as novas FKs no PostgreSQL.

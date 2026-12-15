@@ -16,10 +16,10 @@ public interface SessaoRepository extends JpaRepository<Sessao, UUID> {
     Optional<UUID> usuarioDaSessao(UUID id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select s from Sessao s where s.id = :id")
-    Optional<Sessao> bloquear(UUID id);
+    @Query("select s from Sessao s where s.id = :id and s.empresaId = :empresaId and s.usuarioId = :usuarioId")
+    Optional<Sessao> bloquear(UUID id, UUID empresaId, UUID usuarioId);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("update Sessao s set s.revogadaEm = :agora where s.usuarioId = :usuarioId and s.revogadaEm is null")
-    int revogarTodas(UUID usuarioId, Instant agora);
+    @Query("update Sessao s set s.revogadaEm = :agora where s.empresaId = :empresaId and s.usuarioId = :usuarioId and s.revogadaEm is null")
+    int revogarTodas(UUID empresaId, UUID usuarioId, Instant agora);
 }

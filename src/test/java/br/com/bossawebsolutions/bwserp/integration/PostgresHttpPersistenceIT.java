@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.integration;
 
+import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import br.com.bossawebsolutions.bwserp.application.dto.ClienteDto;
@@ -101,7 +102,7 @@ class PostgresHttpPersistenceIT extends PostgresIntegrationTestSupport {
     @Test
     void duasEdicoesHttpConcorrentesDoMesmoClienteRetornam409ComPostgresReal() throws Exception {
         var usuario = usuarios.findByEmail(adminEmail()).orElseThrow();
-        Operador admin = new Operador(usuario.getId(), Perfil.ADMIN);
+        Operador admin = new Operador(usuario.getId(), ID_INICIAL, Perfil.ADMIN);
         UUID clienteId = clientes.criar(admin,
                 new ClienteDto.Criar("Cliente HTTP concorrente " + UUID.randomUUID(), null, null, TipoCliente.OUTRO))
                 .id();
@@ -152,7 +153,7 @@ class PostgresHttpPersistenceIT extends PostgresIntegrationTestSupport {
     @Test
     void falhaSqlDuranteVendaRetorna500SeguroComEventIdEProximaTransacaoFunciona() throws Exception {
         var usuario = usuarios.findByEmail(adminEmail()).orElseThrow();
-        Operador admin = new Operador(usuario.getId(), Perfil.ADMIN);
+        Operador admin = new Operador(usuario.getId(), ID_INICIAL, Perfil.ADMIN);
         UUID cliente = clientes.criar(admin,
                 new ClienteDto.Criar("Cliente HTTP falha " + UUID.randomUUID(), null, null, TipoCliente.OUTRO)).id();
         clientesCriados.add(cliente);

@@ -48,7 +48,7 @@ public class DashboardService {
         }
         var indicadores = vendas.indicadores(op, inicio.atStartOfDay(zona).toInstant(), fim.plusDays(1)
                 .atStartOfDay(zona).toInstant());
-        return new DashboardDto.View(inicio, fim, indicadores, estoque.baixos(limite), estoque.alertas(true),
-                estoque.alertas(false));
+        return new DashboardDto.View(inicio, fim, indicadores, estoque.baixos(op, limite), estoque.alertas(op, true),
+                estoque.alertas(op, false));
     }
 }

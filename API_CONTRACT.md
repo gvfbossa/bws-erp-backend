@@ -6,7 +6,7 @@ Base /api/v1. JSON camelCase, UUID, datas ISO-8601, dinheiro decimal com duas ca
 | POST /auth/login | email,senha -> accessToken,expiresIn,usuario |
 | GET /auth/me | perfil atual |
 | GET/POST /usuarios | admin; criar com nome,email,senha,perfil |
-| PATCH /usuarios/{id} | admin; nome,perfil,ativo; impedir desativar último admin |
+| PATCH /usuarios/{id} | admin da empresa; nome,perfil,ativo; proteger último ADMIN ativo da empresa |
 | GET/POST /produtos | listar/criar; sku,nome,descricao,pesoGramas,precoVenda,perecivel |
 | GET/PATCH /produtos/{id} | consultar/editar/inativar |
 | GET/POST /clientes | listar/criar; nome,documento,telefone,tipo |
@@ -24,7 +24,7 @@ Base /api/v1. JSON camelCase, UUID, datas ISO-8601, dinheiro decimal com duas ca
 | POST /vendas/{id}/pagamentos/{pagamentoId}/estorno | motivo; admin |
 | GET /dashboard | inicio,fim; indicadores conforme regras e perfil |
 
-Criações 201, repetição idempotente 200, consultas/alterações 200. Não expor senha_hash. Listagens vendedor respeitam propriedade; estoque consultável por vendedor, alterações admin. Documentar contratos concretos gerados e alinhar frontend a eles. Bootstrap admin por variáveis explícitas somente se não houver admin; falhar com mensagem segura quando configuração necessária estiver ausente.
+Criações 201, repetição idempotente 200, consultas/alterações 200. Não expor senha_hash. Listagens vendedor respeitam propriedade; estoque consultável por vendedor, alterações admin. Documentar contratos concretos gerados e alinhar frontend a eles. Bootstrap local da empresa inicial por variáveis explícitas. Configuração obrigatória ausente impede o startup com mensagem segura.
 
 ## Correções de contrato — Bloco 1
 
@@ -111,17 +111,15 @@ requisição inválida, 400/REQUISICAO_INVALIDA antes de executar o serviço.
 - Não há mudança em rotas, DTOs, schemas, status de sucesso ou campos de erro.
   O endurecimento rejeita entradas incompatíveis com os tipos já documentados.
 
-## Bootstrap administrativo — operação, sem endpoint REST
+## Bootstrap administrativo — configuração local
 
-Não existe rota pública para cadastro/bootstrap. No primeiro startup sem ADMIN
-ativo, o operador de implantação informa nome, email e senha por
-`BWSERP_ADMIN_NOME`, `BWSERP_ADMIN_EMAIL` e `BWSERP_ADMIN_SENHA`. A senha segue
-as validações do cadastro: 12 a 72 caracteres e no máximo 72 bytes UTF-8.
-Email é normalizado para minúsculas após validação; o armazenamento usa BCrypt.
-Se já existir ADMIN ativo, o runner não altera usuários nem exige valores de
-bootstrap. Sem ADMIN ativo e com configuração inválida/ausente, a aplicação
-falha no startup sem expor valores. Este mecanismo de provisionamento não
-altera rotas, DTOs ou schemas OpenAPI.
+Em banco vazio, configurar `BWSERP_EMPRESA_NOME` para criar a empresa inicial.
+Quando a empresa inicial ativa ainda não tem ADMIN ativo, configurar
+`BWSERP_ADMIN_NOME`, `BWSERP_ADMIN_EMAIL` e `BWSERP_ADMIN_SENHA`. A senha tem
+12 a 72 caracteres e no máximo 72 bytes UTF-8. O email é normalizado e a senha
+é armazenada com BCrypt. O provisionamento é executado no startup sob lock
+transacional e preserva empresas e usuários existentes. Uma configuração
+obrigatória inválida produz uma mensagem segura e impede a inicialização.
 
 ## Fase 04 — Bloco 04.1A: sessões e antiforgery (contrato vigente)
 
@@ -176,3 +174,22 @@ Respostas de autenticação têm `Cache-Control: no-store`. Refresh inválido e
 logout removem cookies quando processados pelo controller. Erros continuam
 ProblemDetail seguros, sem tokens/digests; 401 preserva WWW-Authenticate: Bearer.
 OpenAPI gerado documenta cookie/header/origem, novos endpoints e respostas.
+
+## Fase 04 — Bloco 04.2A: contexto da empresa
+
+O login continua por email normalizado globalmente único. O backend obtém o
+usuário, a empresa e o perfil no servidor e verifica o vínculo com a sessão.
+Empresa inativa recebe 401 em login, Bearer e refresh. As rotas, os DTOs e o
+formato do JWT de 04.1A continuam válidos. Os corpos rejeitam campos extras,
+inclusive `empresaId`. Headers e parâmetros de consulta jamais selecionam a
+empresa.
+
+Listagens, contagens, estoque, vendas, recebimentos e dashboard retornam dados
+da empresa autenticada. ADMIN administra somente a própria empresa, inclusive
+o último ADMIN ativo. VENDEDOR mantém as permissões e a propriedade anteriores
+dentro da empresa. Um recurso de outra empresa é tratado como ausente (404)
+em operações por ID. Filtros por referência externa retornam página vazia.
+Falta de permissão por perfil ou propriedade dentro da própria empresa mantém
+403. SKU é único por empresa. Email duplicado mantém 409 global. Idempotência
+de venda usa empresa, operador e chave. Recebimento usa empresa, venda,
+operador e chave. Chaves e hashes legados mantêm os mesmos valores.

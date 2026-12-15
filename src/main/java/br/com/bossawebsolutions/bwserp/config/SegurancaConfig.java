@@ -155,7 +155,7 @@ public class SegurancaConfig {
         var usuarioId = UUID.fromString(jwt.getSubject());
         try {
             var usuario = auth.autenticar(usuarioId, UUID.fromString(jwt.getClaimAsString("sid")));
-            var operador = new Operador(usuario.getId(), usuario.getPerfil());
+            var operador = new Operador(usuario.getId(), usuario.getEmpresaId(), usuario.getPerfil());
             var autoridade = new SimpleGrantedAuthority("ROLE_" + usuario.getPerfil().name());
             return new UsernamePasswordAuthenticationToken(operador, jwt, List.of(autoridade));
         } catch (AutenticacaoException e) {

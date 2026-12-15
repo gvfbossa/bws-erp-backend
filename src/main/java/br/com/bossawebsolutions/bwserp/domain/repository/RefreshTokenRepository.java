@@ -11,5 +11,5 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
     @Query("select r.sessaoId from RefreshToken r where r.digest = :digest")
     Optional<UUID> sessaoDoToken(String digest);
 
-    Optional<RefreshToken> findByDigest(String digest);
+    Optional<RefreshToken> findByDigestAndEmpresaId(String digest, UUID empresaId);
 }

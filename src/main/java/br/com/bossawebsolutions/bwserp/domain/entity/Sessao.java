@@ -9,7 +9,7 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "sessao")
-public class Sessao extends Registro {
+public class Sessao extends RegistroEmpresa {
 
     @Column(nullable = false, updatable = false)
     private UUID usuarioId;
@@ -28,8 +28,8 @@ public class Sessao extends Registro {
     protected Sessao() {
     }
 
-    public Sessao(UUID usuarioId, Instant agora) {
-        super(agora);
+    public Sessao(UUID empresaId, UUID usuarioId, Instant agora) {
+        super(empresaId, agora);
         this.usuarioId = usuarioId;
         this.ultimaAtividade = agora;
         this.expiraEm = agora.plus(Duration.ofHours(24));
