@@ -1034,11 +1034,17 @@ do preço atual. O modo de recuperação compatível de vendas e recebimentos
 legados preserva os hashes originais e usa o preço gravado nos itens quando
 o hash antigo foi calculado com o catálogo. A V4 conserva como nulos os nomes
 históricos indisponíveis. O resultado comercial persistido e a leitura do
-recurso atual têm endpoints próprios. Política de expiração, descarte e
-rejeição terminal persistida segue pendente. O frontend fica para adaptação
-ao contrato atualizado.
+recurso atual têm endpoints próprios. O frontend fica para adaptação ao
+contrato atualizado.
 
-O build limpo offline aprovou 394 testes isolados. Os cenários PostgreSQL
-foram compilados, e o gate existente foi bloqueado pelo Docker via Snap
-antes de iniciar o banco descartável. A homologação real da V4 segue pendente.
-Detalhes e comando externo em `RELATORIO_FASE_04_BLOCO_03A.md`.
+O build limpo offline aprovou 394 testes isolados. O responsável concluiu e
+aprovou a homologação da V4 em PostgreSQL 17.12 real. Os relatórios Surefire
+da execução externa `run.czIFO1Mm` registram 80 testes de integração em
+9 suítes, com zero falhas, erros ou ignorados.
+[Relatório do Bloco 04.3A](RELATORIO_FASE_04_BLOCO_03A.md).
+
+A política de retenção das operações, incluindo expiração, descarte de
+payload e tratamento de rejeições terminais, permanece obrigatória antes
+do lançamento. Os demais gates pré-comerciais, incluindo SEC-PRE-01–05 do
+Bloco 04.5A, também permanecem obrigatórios.
+[Pendências de segurança pré-lançamento](RELATORIO_FASE_04_BLOCO_05A.md#2272-backlog-obrigatório-de-segurança-pré-lançamento).

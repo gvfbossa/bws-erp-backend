@@ -23,9 +23,8 @@
 
 A preparação confirmada fica disponível mesmo se a execução reverter. Neste
 recorte, o registro conserva a intenção e informa a conclusão quando gravada.
-Expiração, descarte de payload e rejeição terminal persistida são decisões
-pendentes de política de retenção. O contrato publicado em OpenAPI e
-`API_CONTRACT.md` é a base para adaptar o frontend.
+O contrato publicado em OpenAPI e `API_CONTRACT.md` é a base para adaptar o
+frontend.
 
 ## Validação
 
@@ -34,17 +33,18 @@ pendentes de política de retenção. O contrato publicado em OpenAPI e
   com zero falhas, erros ou ignorados. Foram verificadas a entrada tipada, a
   precisão de dinheiro, a exigência de preço, a rejeição do override e a
   geração do OpenAPI.
-- O gate PostgreSQL contém cenários de corrida de duas perdas com espera
-  observada no banco, replay e conflito de chave, recuperação de todos os
-  fluxos, isolamento por usuário e empresa, divergência de preço, replay legado
-  e rollback de venda, saldo, movimento e pagamento na falha de conclusão.
-  As classes de integração foram compiladas. A tentativa de executar o gate
-  parou antes de criar o banco descartável porque o Docker via Snap exigiu
-  `cap_dac_override`. A homologação PostgreSQL da V4 permanece pendente.
+- O responsável concluiu e aprovou a homologação em PostgreSQL 17.12 real.
+  A execução externa registrou **80 testes de integração em 9 suítes**, com
+  zero falhas, erros ou ignorados. Os relatórios Surefire da execução
+  `run.czIFO1Mm` incluem os quatro novos cenários em `PostgresMultiempresaIT`
+  para concorrência de estoque, idempotência, recuperação, isolamento,
+  divergência de preço, replay legado e rollback dos efeitos comerciais.
+  [Evidências do gate PostgreSQL](target/f042a-external/run.czIFO1Mm/build/target/surefire-reports).
 
-Comando para executar o gate existente fora do sandbox, com a imagem local e o
-cache previstos pelo script:
+## Pendências obrigatórias antes do lançamento
 
-```bash
-bash HOMOLOGAR_POSTGRES_F041A.sh multiempresa
-```
+- Definir e aplicar a política de retenção das operações, incluindo expiração
+  de intenções, descarte de payload e tratamento de rejeições terminais.
+- Concluir os demais gates pré-comerciais, incluindo os requisitos
+  SEC-PRE-01–05 do Bloco 04.5A.
+  [Pendências de segurança pré-lançamento](RELATORIO_FASE_04_BLOCO_05A.md#2272-backlog-obrigatório-de-segurança-pré-lançamento).
