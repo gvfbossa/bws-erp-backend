@@ -57,3 +57,5 @@ bwserp:
     nome: ${BWSERP_ADMIN_NOME:}
     email: ${BWSERP_ADMIN_EMAIL:}
     senha: ${BWSERP_ADMIN_SENHA:}
+  # Seguro por padrão; false é aceito apenas com allowlist HTTP de loopback.
+  auth-cookie-secure: ${BWSERP_AUTH_COOKIE_SECURE:true}

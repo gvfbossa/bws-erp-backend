@@ -12,8 +12,8 @@ import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.exception.FlywayValidateException;
 import org.hibernate.tool.schema.spi.SchemaManagementException;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,11 +38,11 @@ class PostgresFlywayIT extends PostgresIntegrationTestSupport {
     }
 
     @Test
-    void v1AplicaNoBancoVazioReiniciaSemReaplicarEProibeClean() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("1");
+    void migrationsAplicamNoBancoVazioReiniciamSemReaplicarEProibemClean() {
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("2");
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class))
-                .isEqualTo(1);
+                .isEqualTo(2);
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         assertThat(environment.getProperty("spring.flyway.clean-disabled", Boolean.class)).isTrue();
         assertThat(environment.getProperty("spring.jpa.open-in-view", Boolean.class)).isFalse();

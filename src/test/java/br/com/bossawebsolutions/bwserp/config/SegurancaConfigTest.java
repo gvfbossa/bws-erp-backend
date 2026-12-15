@@ -43,7 +43,8 @@ class SegurancaConfigTest {
 
     private JwtClaimsSet.Builder claims() {
         return JwtClaimsSet.builder().issuer("bwserp").audience(List.of("bwserp-api"))
-                .subject("00000000-0000-0000-0000-000000000001").issuedAt(agora.minusSeconds(20));
+                .subject("00000000-0000-0000-0000-000000000001")
+                .claim("sid", "00000000-0000-0000-0000-000000000002").issuedAt(agora.minusSeconds(20));
     }
 
     private String assinar(JwtClaimsSet.Builder claims, JwtEncoder emissor) {
@@ -153,4 +154,25 @@ class SegurancaConfigTest {
         String token = assinar(claims().subject(subject).expiresAt(agora.plusSeconds(900)), encoder);
         assertThat(decoder.decode(token).getSubject()).isEqualTo(subject);
     }
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"invalido", "1-1-1-1-1"})
+    void rejeitaSidAusenteOuInvalido(String sid) {
+        var builder = claims().expiresAt(agora.plusSeconds(900));
+        builder.claims(values -> values.remove("sid"));
+        if (sid != null) {
+            builder.claim("sid", sid);
+        }
+        String token = assinar(builder, encoder);
+        assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(JwtException.class);
+    }
+
+    @Test
+    void sidComTipoJsonIncorretoEhFalhaDeToken() {
+        for (Object sid : List.of(123, List.of("sid-invalido"))) {
+            String token = assinar(claims().expiresAt(agora.plusSeconds(900)).claim("sid", sid), encoder);
+            assertThatThrownBy(() -> decoder.decode(token)).isInstanceOf(JwtException.class);
+        }
+    }
+
 }

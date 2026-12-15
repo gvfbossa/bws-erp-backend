@@ -106,7 +106,7 @@ class PostgresHttpPersistenceIT extends PostgresIntegrationTestSupport {
                 new ClienteDto.Criar("Cliente HTTP concorrente " + UUID.randomUUID(), null, null, TipoCliente.OUTRO))
                 .id();
         clientesCriados.add(clienteId);
-        String token = auth.login(new UsuariosDto.Login(adminEmail(), adminPassword())).accessToken();
+        String token = auth.login(new UsuariosDto.Login(adminEmail(), adminPassword())).token().accessToken();
         URI uri = URI.create("http://localhost:" + port + "/api/v1/clientes/" + clienteId);
         try (var captured = new PostgresLogCapture();
                 Connection control = DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(),
@@ -162,7 +162,7 @@ class PostgresHttpPersistenceIT extends PostgresIntegrationTestSupport {
         UUID lote = estoque.entrada(admin, new EstoqueDto.Entrada(produto.id(), "HTTP-LOTE-" + UUID.randomUUID(),
                 null, null, new BigDecimal("5.00"), 3)).id();
         lotesCriados.add(lote);
-        String token = auth.login(new UsuariosDto.Login(adminEmail(), adminPassword())).accessToken();
+        String token = auth.login(new UsuariosDto.Login(adminEmail(), adminPassword())).token().accessToken();
         String chave = "http-failure-" + UUID.randomUUID();
         String marker = "synthetic-sensitive-trigger-message";
         String function = "http_fail_fn_" + UUID.randomUUID().toString().replace("-", "");

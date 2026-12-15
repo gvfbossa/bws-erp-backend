@@ -1,6 +1,7 @@
 package br.com.bossawebsolutions.bwserp.config;
 
 import io.swagger.v3.oas.annotations.OpenAPIDefinition;
+import io.swagger.v3.oas.annotations.enums.SecuritySchemeIn;
 import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
 import io.swagger.v3.oas.annotations.info.Info;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -12,6 +13,7 @@ import io.swagger.v3.oas.models.media.IntegerSchema;
 import io.swagger.v3.oas.models.media.MediaType;
 import io.swagger.v3.oas.models.media.ObjectSchema;
 import io.swagger.v3.oas.models.media.StringSchema;
+import io.swagger.v3.oas.models.parameters.Parameter;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import java.util.List;
 import org.springdoc.core.customizers.OpenApiCustomizer;
@@ -23,6 +25,10 @@ import org.springframework.context.annotation.Configuration;
         description = "Backend monoempresa. Recebimentos manuais, valores em BRL, instantes UTC e validade local America/Sao_Paulo."),
         security = @SecurityRequirement(name = "bearerAuth"))
 @SecurityScheme(name = "bearerAuth", type = SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")
+@SecurityScheme(name = "refreshCookie", type = SecuritySchemeType.APIKEY, in = SecuritySchemeIn.COOKIE,
+        paramName = "__Host-bwserp-refresh", description = "HttpOnly, Secure, SameSite=Strict, Path=/, sem Domain/Max-Age. Somente endpoints de sessão.")
+@SecurityScheme(name = "csrfHeader", type = SecuritySchemeType.APIKEY, in = SecuritySchemeIn.HEADER,
+        paramName = "X-CSRF-TOKEN", description = "Obtido em GET /api/v1/auth/csrf, vinculado ao cookie. Substituir pelo header de login/refresh.")
 public class OpenApiConfig {
 
     @Bean
@@ -32,8 +38,21 @@ public class OpenApiConfig {
     }
 
     private void documentarOperacao(String path, Operation op) {
-        if (path.equals("/api/v1/auth/login")) {
-            op.setSecurity(List.of());
+        if (path.startsWith("/api/v1/auth/") && !path.endsWith("/me")) {
+            boolean bootstrap = path.endsWith("/csrf");
+            boolean login = path.endsWith("/login");
+            var requirement = new io.swagger.v3.oas.models.security.SecurityRequirement().addList("csrfHeader");
+            if (!login) {
+                requirement.addList("refreshCookie");
+            }
+            op.setSecurity(bootstrap ? List.of() : List.of(requirement));
+            op.addParametersItem(new Parameter().in("header").name("Origin").required(!bootstrap)
+                    .description("Origem exata da allowlist; ausência/null rejeitados. GET csrf também aceita Referer da origem permitida.")
+                    .schema(new StringSchema()));
+            op.setDescription((op.getDescription() == null ? "" : op.getDescription() + " ")
+                    + "Enviar credentials e omitir Authorization nestes endpoints. POST exige X-CSRF-TOKEN e cookie antiforgery. "
+                    + "Refresh opaco nunca é devolvido no JSON. Sem tolerância de reutilização; repetir token consumido revoga a família. "
+                    + "Inatividade 8h, teto 24h; logout-all abrange somente o próprio usuário.");
         }
         for (String status : List.of("400", "401", "403", "404", "409", "500")) {
             if (!op.getResponses().containsKey(status)) {
@@ -61,6 +80,21 @@ public class OpenApiConfig {
         }
         if (path.equals("/api/v1/auth/login")) {
             op.getResponses().addApiResponse("429", respostaErro("Limite de tentativas de login excedido."));
+        }
+        if (path.startsWith("/api/v1/auth/")) {
+            op.getResponses().values().forEach(response -> response.addHeaderObject("Cache-Control",
+                    new Header().description("no-store").schema(new StringSchema())));
+            if (!path.endsWith("/me")) {
+                op.getResponses().values().forEach(response -> response.addHeaderObject("Set-Cookie",
+                        new Header().description("Cookies HttpOnly de sessão/antiforgery quando emitidos ou removidos.")
+                                .schema(new StringSchema())));
+            }
+            if (path.endsWith("/login") || path.endsWith("/refresh")) {
+                op.getResponses().entrySet().stream().filter(entry -> entry.getKey().startsWith("2"))
+                        .forEach(entry -> entry.getValue().addHeaderObject("X-CSRF-TOKEN",
+                                new Header().description("Novo antiforgery; substituir o anterior.")
+                                        .schema(new StringSchema())));
+            }
         }
     }
 

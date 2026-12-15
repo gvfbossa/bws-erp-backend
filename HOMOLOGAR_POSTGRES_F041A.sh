@@ -1,0 +1,162 @@
+#!/bin/bash
+# Somente banco descartável do gate PostgresSessionIT. Sem downloads ou volumes.
+set +x
+set -euo pipefail
+umask 077
+project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+state="$project/target/f041a-external/active"
+label='br.com.bossawebsolutions.bwserp.it'
+fail() { printf '%s\n' "$1" >&2; exit 1; }
+
+case "${1:-}" in
+    start)
+        image_id=$(docker image inspect postgres:17.12 --format '{{.Id}}')
+        [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]] || fail 'Imagem local inválida.'
+        python3 - "$state" <<'PY'
+import pathlib, secrets, sys, uuid
+state = pathlib.Path(sys.argv[1])
+state.mkdir(parents=True, exist_ok=False)
+run = uuid.uuid4().hex
+password = secrets.token_urlsafe(32)
+(state / 'run.id').write_text(run)
+(state / 'container.name').write_text('bwserp-f041a-it-' + run)
+(state / 'connection.pending').write_text(f'run.id={run}\npassword={password}\n')
+(state / 'docker.env').write_text(
+    f'POSTGRES_USER=bwserp_f041a_it\nPOSTGRES_DB=bwserp_f041a_it_{run}\n'
+    f'POSTGRES_PASSWORD={password}\nPGDATA=/var/lib/postgresql/data/pgdata\n')
+PY
+        run_id=$(cat "$state/run.id")
+        container=$(cat "$state/container.name")
+        if docker container inspect "$container" >/dev/null 2>&1; then
+            fail 'Colisão de nome; nenhum container existente foi alterado.'
+        fi
+        docker run --detach --pull=never --name "$container" \
+            --label "$label=f041a" --label "$label.run=$run_id" \
+            --memory=768m --cpus=1 --pids-limit=128 \
+            --publish 127.0.0.1::5432 --env-file "$state/docker.env" \
+            --tmpfs /var/lib/postgresql/data:rw,nosuid,nodev,noexec,size=256m,mode=1777 \
+            "$image_id" postgres -c timezone=UTC -c "bwserp.it_run_id=$run_id" \
+            -c log_error_verbosity=terse -c log_min_error_statement=panic \
+            -c log_parameter_max_length_on_error=0 -c 'log_line_prefix=%m [%p] %e ' >/dev/null
+        ready=false
+        for ((attempt=0; attempt<60; attempt++)); do
+            if [[ "$(docker inspect --format '{{.State.Running}}' "$container")" != true ]]; then
+                break
+            fi
+            if docker exec "$container" pg_isready -h 127.0.0.1 -U bwserp_f041a_it \
+                -d "bwserp_f041a_it_$run_id" >/dev/null 2>&1; then
+                ready=true
+                break
+            fi
+            sleep 1
+        done
+        if [[ "$ready" != true ]]; then
+            bash "$project/HOMOLOGAR_POSTGRES_F041A.sh" diagnose
+            fail 'PostgreSQL não ficou pronto; diagnóstico preservado. Executar stop.'
+        fi
+        docker inspect --type container --format \
+            '{"labels":{{json .Config.Labels}},"image":{{json .Image}},"state":{{json .State.Status}},"host":{{json .HostConfig}},"ports":{{json .NetworkSettings.Ports}},"mounts":{{json .Mounts}},"user":{{json .Config.User}}}' \
+            "$container" > "$state/../server-$run_id.json"
+        python3 - "$state" <<'PY'
+import json, pathlib, sys
+state = pathlib.Path(sys.argv[1])
+run = (state / 'run.id').read_text()
+info = json.loads((state.parent / f'server-{run}.json').read_text())
+bindings = info['ports']['5432/tcp']
+assert len(bindings) == 1 and bindings[0]['HostIp'] == '127.0.0.1'
+port = int(bindings[0]['HostPort'])
+assert 1024 <= port <= 65535 and port not in (5432, 5433)
+assert info['labels']['br.com.bossawebsolutions.bwserp.it.run'] == run
+assert info['state'] == 'running' and not info['host']['Privileged']
+assert not info['host']['Binds'] and all(m['Type'] == 'tmpfs' for m in info['mounts'])
+assert info['host']['Memory'] == 768 * 1024 * 1024
+assert info['host']['NanoCpus'] == 1_000_000_000 and info['host']['PidsLimit'] == 128
+pending = state / 'connection.pending'
+with (state / 'connection.properties').open('x') as output:
+    output.write(pending.read_text() + f'port={port}\n')
+pending.unlink()
+(state / 'docker.env').unlink()
+print(f'PostgreSQL descartável pronto em loopback, porta {port}; credenciais não exibidas.')
+PY
+        ;;
+    test)
+        [[ -f "$state/connection.properties" ]] || fail 'Executar start primeiro.'
+        cache_path="${BWSERP_IT_M2_CACHE:-$HOME/.m2/repository}"
+        mkdir -p "$project/target/f041a-build" "$project/target/f041a-checks"
+        exec bwrap --unshare-user --unshare-pid --unshare-ipc --unshare-uts --die-with-parent --new-session \
+            --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 \
+            --ro-bind /etc/maven/m2.conf /etc/maven/m2.conf --dir /etc/maven/logging \
+            --ro-bind "$project/target/f041a-checks/settings.xml" /etc/maven/settings.xml \
+            --ro-bind /etc/java-21-openjdk /etc/java-21-openjdk --symlink usr/bin /bin \
+            --proc /proc --dev /dev --tmpfs /tmp --dir /home/build \
+            --bind "$project/target/f041a-build" /work --ro-bind "$cache_path" /m2 \
+            --ro-bind "$project/pom.xml" /work/pom.xml --ro-bind "$project/src" /work/src \
+            --ro-bind "$state/connection.properties" /integration.properties \
+            --clearenv --setenv HOME /home/build --setenv USER build \
+            --setenv BWSERP_IT_EXTERNAL_CONFIG /integration.properties \
+            --setenv JAVA_HOME /usr/lib/jvm/java-21-openjdk-amd64 --setenv PATH /usr/bin:/bin --chdir /work \
+            /usr/share/maven/bin/mvn -o -gs /etc/maven/settings.xml -s /etc/maven/settings.xml \
+            -Dmaven.repo.local=/m2 -Dstyle.color=never -Dtest=PostgresSessionIT test
+        ;;
+    diagnose)
+        python3 - "$state" <<'PYDIAG'
+import pathlib, re, subprocess, sys
+state = pathlib.Path(sys.argv[1])
+run = (state / 'run.id').read_text().strip()
+name = (state / 'container.name').read_text().strip()
+if not re.fullmatch('[a-f0-9]{32}', run) or name != 'bwserp-f041a-it-' + run:
+    raise SystemExit('Identificação inválida; diagnóstico interrompido.')
+values = []
+for filename in ('connection.pending', 'connection.properties', 'docker.env'):
+    path = state / filename
+    if path.exists():
+        for line in path.read_text().splitlines():
+            key, _, value = line.partition('=')
+            if key in ('password', 'POSTGRES_PASSWORD') and value:
+                values.append(value)
+identity = subprocess.run(['docker', 'inspect', '--type', 'container', '--format',
+    '{{index .Config.Labels "br.com.bossawebsolutions.bwserp.it.run"}}', name],
+    capture_output=True, text=True, timeout=10)
+if identity.returncode == 0 and identity.stdout.strip() != run:
+    raise SystemExit('Label divergente; logs não consultados.')
+commands = [
+    ['docker', 'inspect', '--type', 'container', '--format',
+     'status={{.State.Status}} exit={{.State.ExitCode}} erro={{.State.Error}}', name],
+    ['docker', 'logs', '--tail', '80', name],
+]
+output = []
+failed = False
+for command in commands:
+    result = subprocess.run(command, capture_output=True, text=True, timeout=10)
+    output.append(result.stdout + result.stderr)
+    failed = failed or result.returncode != 0
+text = '\n'.join(output)
+for value in values:
+    text = text.replace(value, '[credencial sintética omitida]')
+(state.parent / ('diagnostico-' + run + '.txt')).write_text(text)
+print(text)
+raise SystemExit(1 if failed else 0)
+PYDIAG
+        ;;
+    stop)
+        [[ -f "$state/container.name" && -f "$state/run.id" ]] || fail 'Sem execução identificada para encerrar.'
+        container=$(cat "$state/container.name")
+        run_id=$(cat "$state/run.id")
+        [[ "$run_id" =~ ^[a-f0-9]{32}$ && "$container" == "bwserp-f041a-it-$run_id" ]] || fail 'Identificação inválida.'
+        docker info --format '{{.ServerVersion}}' >/dev/null
+        found=$(docker container ls --all --filter "name=^/${container}$" --format '{{.Names}}')
+        if [[ -n "$found" ]]; then
+            [[ "$found" == "$container" ]] || fail 'Nome divergente; nenhum recurso foi alterado.'
+            actual=$(docker inspect --type container --format \
+                '{{index .Config.Labels "br.com.bossawebsolutions.bwserp.it.run"}}' "$container")
+            [[ "$actual" == "$run_id" ]] || fail 'Label divergente; nenhum recurso foi alterado.'
+            docker rm --force "$container" >/dev/null
+        fi
+        for file in container.name run.id connection.properties connection.pending docker.env; do
+            rm -f -- "$state/$file"
+        done
+        rmdir -- "$state"
+        printf '%s\n' 'Container exclusivo encerrado; storage tmpfs descartado. Nenhum volume removido.'
+        ;;
+    *) fail 'Uso: bash HOMOLOGAR_POSTGRES_F041A.sh start|test|diagnose|stop' ;;
+esac

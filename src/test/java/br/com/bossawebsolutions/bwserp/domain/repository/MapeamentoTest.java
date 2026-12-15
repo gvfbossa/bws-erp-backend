@@ -1,13 +1,16 @@
 package br.com.bossawebsolutions.bwserp.domain.repository;
 
 import static org.assertj.core.api.Assertions.*;
+
 import br.com.bossawebsolutions.bwserp.domain.entity.Cliente;
 import br.com.bossawebsolutions.bwserp.domain.entity.ItemVenda;
 import br.com.bossawebsolutions.bwserp.domain.entity.Lote;
 import br.com.bossawebsolutions.bwserp.domain.entity.MovEstoque;
 import br.com.bossawebsolutions.bwserp.domain.entity.Pagamento;
 import br.com.bossawebsolutions.bwserp.domain.entity.Produto;
+import br.com.bossawebsolutions.bwserp.domain.entity.RefreshToken;
 import br.com.bossawebsolutions.bwserp.domain.entity.Registro;
+import br.com.bossawebsolutions.bwserp.domain.entity.Sessao;
 import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
 import br.com.bossawebsolutions.bwserp.domain.entity.Venda;
 import java.lang.reflect.Field;
@@ -19,6 +22,7 @@ import org.hibernate.boot.MetadataSources;
 import org.hibernate.boot.registry.StandardServiceRegistryBuilder;
 import org.hibernate.engine.jdbc.connections.spi.ConnectionProvider;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 class MapeamentoTest {
@@ -33,13 +37,14 @@ class MapeamentoTest {
         try (SessionFactory sf = new MetadataSources(registry).addAnnotatedClass(Usuario.class)
                 .addAnnotatedClass(Produto.class).addAnnotatedClass(Cliente.class).addAnnotatedClass(Lote.class)
                 .addAnnotatedClass(MovEstoque.class).addAnnotatedClass(Venda.class).addAnnotatedClass(ItemVenda.class)
-                .addAnnotatedClass(Pagamento.class).buildMetadata().buildSessionFactory()) {
+                .addAnnotatedClass(Pagamento.class).addAnnotatedClass(Sessao.class)
+                .addAnnotatedClass(RefreshToken.class).buildMetadata().buildSessionFactory()) {
             try (var em = sf.createEntityManager()) {
                 assertThat(sf.getMetamodel().entity(Cliente.class).getVersion(long.class).getName())
                         .isEqualTo("version");
                 // Proxies gerados pelo Hibernate devem ler o identificador sem SQL.
                 for (var entidade : new Class<?>[] { Usuario.class, Produto.class, Cliente.class, Lote.class,
-                        MovEstoque.class, Venda.class, ItemVenda.class, Pagamento.class }) {
+                        MovEstoque.class, Venda.class, ItemVenda.class, Pagamento.class, Sessao.class, RefreshToken.class }) {
                     var id = UUID.randomUUID();
                     var proxy = (Registro) em.getReference(entidade, id);
                     assertThat(Hibernate.isInitialized(proxy)).isFalse();
@@ -51,10 +56,14 @@ class MapeamentoTest {
                             assertThat(atributo.getJavaMember()).isInstanceOf(Field.class));
                 }
                 for (var repo : new Class<?>[] { UsuarioRepository.class, ProdutoRepository.class, LoteRepository.class,
-                        VendaRepository.class, PagamentoRepository.class }) {
+                        VendaRepository.class, PagamentoRepository.class, SessaoRepository.class, RefreshTokenRepository.class }) {
                     for (var method : repo.getMethods()) {
                         var q = method.getAnnotation(Query.class);
                         if (q == null) {
+                            continue;
+                        }
+                        if (method.isAnnotationPresent(Modifying.class)) {
+                            assertThatCode(() -> em.createQuery(q.value())).doesNotThrowAnyException();
                             continue;
                         }
                         assertThatCode(() -> em.createQuery(q.value(), Object.class))

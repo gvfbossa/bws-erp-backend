@@ -8,8 +8,10 @@ import br.com.bossawebsolutions.bwserp.application.security.Operador;
 import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
 import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
+import br.com.bossawebsolutions.bwserp.domain.repository.SessaoRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.util.Locale;
 import java.util.UUID;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -27,10 +29,17 @@ public class UsuarioService {
 
     private final UsuarioMapper mapper;
 
-    public UsuarioService(UsuarioRepository repo, PasswordEncoder encoder, UsuarioMapper mapper) {
+    private final SessaoRepository sessoes;
+
+    private final Clock clock;
+
+    public UsuarioService(UsuarioRepository repo, PasswordEncoder encoder, UsuarioMapper mapper,
+            SessaoRepository sessoes, Clock clock) {
         this.repo = repo;
         this.encoder = encoder;
         this.mapper = mapper;
+        this.sessoes = sessoes;
+        this.clock = clock;
     }
 
     public static String normalizar(String email) {
@@ -92,7 +101,12 @@ public class UsuarioService {
         if (removendo && todos.stream().filter(x -> x.isAtivo() && x.getPerfil() == Perfil.ADMIN).count() == 1) {
             throw RegraException.conflito("ULTIMO_ADMIN", "Preserve ao menos um administrador ativo.");
         }
+        boolean revogar = (d.ativo() != null && !d.ativo())
+                || (d.perfil() != null && d.perfil() != u.getPerfil());
         u.atualizar(d.nome(), d.perfil(), d.ativo(), op.id());
+        if (revogar) {
+            sessoes.revogarTodas(u.getId(), clock.instant());
+        }
         return mapper.view(u);
     }
 }

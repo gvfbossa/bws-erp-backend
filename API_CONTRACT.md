@@ -122,3 +122,57 @@ Se já existir ADMIN ativo, o runner não altera usuários nem exige valores de
 bootstrap. Sem ADMIN ativo e com configuração inválida/ausente, a aplicação
 falha no startup sem expor valores. Este mecanismo de provisionamento não
 altera rotas, DTOs ou schemas OpenAPI.
+
+## Fase 04 — Bloco 04.1A: sessões e antiforgery (contrato vigente)
+
+Esta seção substitui o fluxo anterior de autenticação sem cookies. Demais
+contratos e perfis permanecem. JWTs antigos sem `sid` recebem 401.
+
+| Método e rota `/api/v1` | Entrada/autenticação | Sucesso |
+|---|---|---|
+| GET `/auth/csrf` | Cookies atuais; `Origin` exato ou `Referer` da allowlist | 200 `{csrfToken}` e cookie antiforgery HttpOnly |
+| POST `/auth/login` | JSON `{email,senha}`, cookie antiforgery, `Origin`, `X-CSRF-TOKEN` | 200 `{accessToken,expiresIn,usuario}`; novos cookies e header `X-CSRF-TOKEN` |
+| POST `/auth/refresh` | Sem corpo; cookies de refresh/antiforgery, `Origin`, `X-CSRF-TOKEN` | Mesmo JSON do login; rotação de ambos os cookies/header |
+| POST `/auth/logout` | Sem corpo; cookies e proteção antiforgery | 204; revoga família atual e remove cookies; idempotente |
+| POST `/auth/logout-all` | Sem corpo; refresh atual válido, cookies e proteção antiforgery | 204; revoga todas as sessões do próprio usuário e remove cookies |
+| GET `/auth/me` | Somente Bearer com `sid` válido | 200, mesmo `UsuarioUsuarioView` anterior |
+
+Bootstrap `/auth/csrf` fecha o requisito pré-login sem sessão HTTP adicional.
+Nos cinco endpoints que usam cookies, enviar `credentials: include` e omitir
+Authorization (um Bearer vencido seria rejeitado antes do controller). POST
+exige `Origin` explicitamente; ausência, `null`, origem externa ou antiforgery
+inválido/expirado resultam em 403. Apenas GET `/auth/csrf` admite `Referer` como
+alternativa, para fetch de mesma origem. Sem ambos, falha fechado. A allowlist
+`BWSERP_CORS_ORIGINS` deve incluir a origem pública exata, mesmo com proxy de
+mesma origem; vazia bloqueia esses fluxos. CORS credentials e exposição do
+header antiforgery ficam restritos às cinco rotas; `/me` e demais módulos
+preservam CORS sem credentials e exigem Bearer.
+
+O antiforgery é double-submit **assinado** HMAC-SHA256, com nonce de 256 bits,
+prazo de 24h e vínculo ao digest do refresh atual (contexto pré-login quando
+inexistente). Comparação constante; cookies duplicados não são aceitos como
+uma credencial única. Bootstrap entrega o token pelo JSON; login/refresh o
+substituem pelo header exposto `X-CSRF-TOKEN`. O cookie antiforgery também é
+HttpOnly, pois não precisa ser lido por script.
+
+Cookies padrão: `__Host-bwserp-refresh` e `__Host-bwserp-csrf`, HttpOnly, Secure,
+SameSite=Strict, Path=/, sem Domain/Max-Age persistente. Refresh só em cookie,
+nunca JSON/header próprio/URL. `BWSERP_AUTH_COOKIE_SECURE=false` habilita os
+nomes sem prefixo `__Host-` apenas com allowlist exclusivamente HTTP de loopback;
+outros casos impedem startup. Produção mantém o padrão `true` e HTTPS. Não há
+suporte default a topologia cross-site (`SameSite=None`).
+
+Access permanece 900s e contém `sid`; a sessão é validada no PostgreSQL a cada
+autenticação. Atividade Bearer válida e refresh atualizam a inatividade de 8h;
+a sessão nunca ultrapassa 24h da criação. Instantes exatos dos limites já são
+inválidos. Reter token consumido permite detectar reutilização e revogar a
+família inteira com commit anterior ao 401, sem tolerância. Resposta perdida
+após rotação pode exigir novo login. Logout-all com token consumido retorna
+401 e revoga a família identificada, sem autorizar revogação global por uma
+credencial consumida. Reativação não recupera sessões antigas; nome isolado
+não revoga, desativação/alteração efetiva de perfil revogam na transação da edição.
+
+Respostas de autenticação têm `Cache-Control: no-store`. Refresh inválido e
+logout removem cookies quando processados pelo controller. Erros continuam
+ProblemDetail seguros, sem tokens/digests; 401 preserva WWW-Authenticate: Bearer.
+OpenAPI gerado documenta cookie/header/origem, novos endpoints e respostas.

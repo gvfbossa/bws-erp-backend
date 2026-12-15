@@ -2,18 +2,25 @@ package br.com.bossawebsolutions.bwserp.application.service;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
+
 import br.com.bossawebsolutions.bwserp.application.dto.UsuariosDto;
 import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoException;
 import br.com.bossawebsolutions.bwserp.application.mapper.UsuarioMapper;
+import br.com.bossawebsolutions.bwserp.domain.entity.RefreshToken;
+import br.com.bossawebsolutions.bwserp.domain.entity.Sessao;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
+import br.com.bossawebsolutions.bwserp.domain.repository.RefreshTokenRepository;
+import br.com.bossawebsolutions.bwserp.domain.repository.SessaoRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import br.com.bossawebsolutions.bwserp.domain.support.EntidadesFixture;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mapstruct.factory.Mappers;
+import org.mockito.ArgumentCaptor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
@@ -29,13 +36,19 @@ class AuthServiceTest {
 
     Clock clock = Clock.fixed(Instant.parse("2026-11-27T12:00:00Z"), ZoneOffset.UTC);
 
-    AuthService service = new AuthService(repo, encoder, jwt, Mappers.getMapper(UsuarioMapper.class), clock);
+    SessaoRepository sessoes = mock(SessaoRepository.class);
+
+    RefreshTokenRepository tokens = mock(RefreshTokenRepository.class);
+
+    AuthService service = new AuthService(repo, encoder, jwt, Mappers.getMapper(UsuarioMapper.class), clock,
+            sessoes, tokens);
 
     @Test
     void senhaErradaEInativoNaoGeramToken() {
         var u = EntidadesFixture.usuario(Perfil.VENDEDOR);
         u.atualizar(null, null, false, null);
-        when(repo.findByEmail(any())).thenReturn(Optional.of(u));
+        when(repo.bloquearPorEmail(any())).thenReturn(Optional.of(u));
+        when(sessoes.save(any())).thenAnswer(i -> i.getArgument(0));
         when(encoder.matches(any(), any())).thenReturn(true);
         assertThatThrownBy(() -> service.login(new UsuariosDto.Login("sintetico@example.invalid", "senha")))
                 .isInstanceOf(AutenticacaoException.class);
@@ -45,11 +58,12 @@ class AuthServiceTest {
     @Test
     void senhaIncorretaEUsuarioDesconhecidoRejeitados() {
         var u = EntidadesFixture.usuario(Perfil.VENDEDOR);
-        when(repo.findByEmail(any())).thenReturn(Optional.of(u));
+        when(repo.bloquearPorEmail(any())).thenReturn(Optional.of(u));
+        when(sessoes.save(any())).thenAnswer(i -> i.getArgument(0));
         when(encoder.matches(any(), any())).thenReturn(false);
         assertThatThrownBy(() -> service.login(new UsuariosDto.Login("sintetico@example.invalid", "incorreta")))
                 .isInstanceOf(AutenticacaoException.class);
-        when(repo.findByEmail(any())).thenReturn(Optional.empty());
+        when(repo.bloquearPorEmail(any())).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.login(new UsuariosDto.Login("ausente@example.invalid", "incorreta")))
                 .isInstanceOf(AutenticacaoException.class);
         verifyNoInteractions(jwt);
@@ -60,14 +74,16 @@ class AuthServiceTest {
         var u = EntidadesFixture.usuario(Perfil.VENDEDOR);
         u.atualizar("Sintético", null, null, null);
         u.atualizar(null, Perfil.ADMIN, null, null);
-        when(repo.findByEmail(any())).thenReturn(Optional.of(u));
+        when(repo.bloquearPorEmail(any())).thenReturn(Optional.of(u));
+        when(sessoes.save(any())).thenAnswer(i -> i.getArgument(0));
         when(encoder.matches(any(), any())).thenReturn(true);
         when(jwt.encode(any())).thenAnswer(i -> {
             JwtEncoderParameters p = i.getArgument(0);
+            assertThat(p.getClaims().getClaimAsString("sid")).isNotBlank();
             assertThat(p.getClaims().getExpiresAt()).isEqualTo(clock.instant().plusSeconds(900));
             return Jwt.withTokenValue("token-sintetico").header("alg", "HS256").subject(u.getId().toString()).build();
         });
-        assertThat(service.login(new UsuariosDto.Login("sintetico@example.invalid", "senha")).expiresIn())
+        assertThat(service.login(new UsuariosDto.Login("sintetico@example.invalid", "senha")).token().expiresIn())
                 .isEqualTo(900);
     }
 
@@ -83,13 +99,88 @@ class AuthServiceTest {
     void loginAceitaLimiteExatoDe72BytesUtf8() {
         String senha = "á".repeat(36);
         var u = EntidadesFixture.usuario(Perfil.VENDEDOR);
-        when(repo.findByEmail("teste@example.invalid")).thenReturn(Optional.of(u));
+        when(repo.bloquearPorEmail("teste@example.invalid")).thenReturn(Optional.of(u));
+        when(sessoes.save(any())).thenAnswer(i -> i.getArgument(0));
         when(encoder.matches(senha, u.getSenhaHash())).thenReturn(true);
         when(jwt.encode(any())).thenReturn(Jwt.withTokenValue("token-sintetico").header("alg", "HS256")
                 .subject(u.getId().toString()).build());
         var token = service.login(new UsuariosDto.Login("teste@example.invalid", senha));
-        assertThat(token.usuario().id()).isEqualTo(u.getId());
-        assertThat(token.expiresIn()).isEqualTo(900);
+        assertThat(token.token().usuario().id()).isEqualTo(u.getId());
+        assertThat(token.token().expiresIn()).isEqualTo(900);
         verify(encoder).matches(senha, u.getSenhaHash());
     }
+    @Test
+    void loginPersisteSomenteDigestEEmiteRefreshAleatorio() {
+        var u = EntidadesFixture.usuario(Perfil.VENDEDOR);
+        when(repo.bloquearPorEmail(any())).thenReturn(Optional.of(u));
+        when(encoder.matches(any(), any())).thenReturn(true);
+        when(sessoes.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(jwt.encode(any())).thenReturn(Jwt.withTokenValue("access-sintetico").header("alg", "HS256").subject("sintetico").build());
+        var primeiro = service.login(new UsuariosDto.Login("teste@example.invalid", "senha"));
+        var segundo = service.login(new UsuariosDto.Login("teste@example.invalid", "senha"));
+        assertThat(primeiro.refreshToken()).matches("[A-Za-z0-9_-]{43}")
+                .isNotEqualTo(segundo.refreshToken());
+        assertThat(primeiro.toString()).doesNotContain(primeiro.refreshToken(), "access-sintetico");
+        var registro = ArgumentCaptor.forClass(RefreshToken.class);
+        verify(tokens, times(2)).save(registro.capture());
+        assertThat(new tools.jackson.databind.json.JsonMapper().writeValueAsString(registro.getValue()))
+                .doesNotContain(primeiro.refreshToken(), segundo.refreshToken(), "digest");
+    }
+
+    @Test
+    void rotacaoConsomeAnteriorEReplayRevogaFamiliaSemEmitirOutroToken() {
+        var u = EntidadesFixture.usuario(Perfil.VENDEDOR);
+        var sessao = new Sessao(u.getId(), clock.instant());
+        String bruto = "a".repeat(43);
+        String digest = AuthService.digest(bruto);
+        var registro = new RefreshToken(sessao, digest, clock.instant());
+        when(tokens.sessaoDoToken(digest)).thenReturn(Optional.of(sessao.getId()));
+        when(sessoes.usuarioDaSessao(sessao.getId())).thenReturn(Optional.of(u.getId()));
+        when(repo.bloquear(u.getId())).thenReturn(Optional.of(u));
+        when(repo.findById(u.getId())).thenReturn(Optional.of(u));
+        when(sessoes.bloquear(sessao.getId())).thenReturn(Optional.of(sessao));
+        when(tokens.findByDigest(digest)).thenReturn(Optional.of(registro));
+        when(jwt.encode(any())).thenReturn(Jwt.withTokenValue("access-sintetico").header("alg", "HS256").subject("sintetico").build());
+        var resultado = service.refresh(bruto);
+        assertThat(resultado.refreshToken()).isNotEqualTo(bruto);
+        assertThat(registro.getConsumidoEm()).isEqualTo(clock.instant());
+        assertThat(sessao.getGeracao()).isEqualTo(1);
+        var ordem = inOrder(repo, sessoes, tokens);
+        ordem.verify(tokens).sessaoDoToken(digest);
+        ordem.verify(sessoes).usuarioDaSessao(sessao.getId());
+        ordem.verify(repo).bloquear(u.getId());
+        ordem.verify(sessoes).bloquear(sessao.getId());
+        ordem.verify(tokens).findByDigest(digest);
+        assertThatThrownBy(() -> service.refresh(bruto)).isInstanceOf(AutenticacaoException.class);
+        assertThat(sessao.getRevogadaEm()).isEqualTo(clock.instant());
+        verify(jwt, times(1)).encode(any());
+    }
+
+    @Test
+    void sessaoExpiradaOuDeOutroUsuarioNaoAutorizaAccess() {
+        var u = EntidadesFixture.usuario(Perfil.VENDEDOR);
+        var sessao = new Sessao(u.getId(), clock.instant().minusSeconds(8 * 3600));
+        when(repo.bloquear(u.getId())).thenReturn(Optional.of(u));
+        when(sessoes.bloquear(sessao.getId())).thenReturn(Optional.of(sessao));
+        assertThatThrownBy(() -> service.autenticar(u.getId(), sessao.getId()))
+                .isInstanceOf(AutenticacaoException.class);
+        var outra = new Sessao(UUID.randomUUID(), clock.instant());
+        when(sessoes.bloquear(outra.getId())).thenReturn(Optional.of(outra));
+        assertThatThrownBy(() -> service.autenticar(u.getId(), outra.getId()))
+                .isInstanceOf(AutenticacaoException.class);
+        var revogada = new Sessao(u.getId(), clock.instant());
+        revogada.revogar(clock.instant());
+        when(sessoes.bloquear(revogada.getId())).thenReturn(Optional.of(revogada));
+        assertThatThrownBy(() -> service.autenticar(u.getId(), revogada.getId()))
+                .isInstanceOf(AutenticacaoException.class);
+    }
+
+    @Test
+    void tokenAusenteOuMalformadoNaoConsultaBanco() {
+        for (String token : new String[] {null, "", "x", "x".repeat(44), "+".repeat(43)}) {
+            assertThatThrownBy(() -> service.refresh(token)).isInstanceOf(AutenticacaoException.class);
+        }
+        verifyNoInteractions(repo, sessoes, tokens, jwt);
+    }
+
 }

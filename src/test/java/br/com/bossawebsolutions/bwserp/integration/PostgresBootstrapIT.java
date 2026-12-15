@@ -23,7 +23,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import tools.jackson.databind.json.JsonMapper;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = {"bwserp.cors-origins=http://localhost:4200", "server.address=127.0.0.1"})
 class PostgresBootstrapIT extends PostgresIntegrationTestSupport {
 
     private static final String BUSINESS_CONSTRAINTS = "connamespace = current_schema()::regnamespace "
@@ -205,6 +206,10 @@ class PostgresBootstrapIT extends PostgresIntegrationTestSupport {
 
     private HttpResponse<String> enviar(HttpClient clienteHttp, String caminho, String metodo, String corpo,
             String credencial) throws Exception {
+        if (metodo.equals("POST") && caminho.equals("/api/v1/auth/login")) {
+            return PostgresAuthHttp.login(clienteHttp, URI.create("http://127.0.0.1:" + port + caminho), corpo,
+                    "http://localhost:4200", jsonMapper);
+        }
         var requisicao = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + caminho));
         if (credencial != null) {
             requisicao.header("Authorization", credencial.startsWith("Bearer ") ? credencial : "Bearer " + credencial);

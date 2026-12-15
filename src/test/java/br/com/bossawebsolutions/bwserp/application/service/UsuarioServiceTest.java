@@ -2,13 +2,16 @@ package br.com.bossawebsolutions.bwserp.application.service;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
+
 import br.com.bossawebsolutions.bwserp.application.dto.UsuariosDto;
 import br.com.bossawebsolutions.bwserp.application.mapper.UsuarioMapper;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
 import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
+import br.com.bossawebsolutions.bwserp.domain.repository.SessaoRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import br.com.bossawebsolutions.bwserp.domain.support.EntidadesFixture;
+import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -21,7 +24,10 @@ class UsuarioServiceTest {
 
     PasswordEncoder encoder = mock(PasswordEncoder.class);
 
-    UsuarioService service = new UsuarioService(repo, encoder, Mappers.getMapper(UsuarioMapper.class));
+    SessaoRepository sessoes = mock(SessaoRepository.class);
+
+    UsuarioService service = new UsuarioService(repo, encoder, Mappers.getMapper(UsuarioMapper.class),
+            sessoes, Clock.systemUTC());
 
     Operador admin = new Operador(UUID.randomUUID(), Perfil.ADMIN);
 
@@ -72,4 +78,21 @@ class UsuarioServiceTest {
         assertThat(criado.perfil()).isEqualTo(Perfil.VENDEDOR);
         verify(encoder).encode(senha);
     }
+    @Test
+    void desativacaoEPerfilRevogamSessoesMasNomeEReativacaoNaoRevogam() {
+        var operador = EntidadesFixture.identificar(EntidadesFixture.usuario(Perfil.ADMIN), admin.id());
+        var alvo = EntidadesFixture.usuario(Perfil.VENDEDOR);
+        when(repo.bloquearTodos()).thenReturn(List.of(operador, alvo));
+        service.editar(admin, alvo.getId(), new UsuariosDto.Editar("Novo nome", null, null));
+        verifyNoInteractions(sessoes);
+        service.editar(admin, alvo.getId(), new UsuariosDto.Editar(null, Perfil.ADMIN, null));
+        verify(sessoes).revogarTodas(eq(alvo.getId()), any());
+        clearInvocations(sessoes);
+        service.editar(admin, alvo.getId(), new UsuariosDto.Editar(null, null, false));
+        verify(sessoes).revogarTodas(eq(alvo.getId()), any());
+        clearInvocations(sessoes);
+        service.editar(admin, alvo.getId(), new UsuariosDto.Editar(null, null, true));
+        verifyNoInteractions(sessoes);
+    }
+
 }

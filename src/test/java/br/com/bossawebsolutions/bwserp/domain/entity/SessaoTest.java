@@ -1,0 +1,41 @@
+package br.com.bossawebsolutions.bwserp.domain.entity;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Instant;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+class SessaoTest {
+
+    private final Instant agora = Instant.parse("2026-12-15T12:00:00Z");
+
+    @Test
+    void inatividadeExpiraSemToleranciaEAtividadeNaoEstendeTeto() {
+        var sessao = new Sessao(UUID.randomUUID(), agora);
+        assertThat(sessao.valida(agora.plusSeconds(8 * 3600 - 1))).isTrue();
+        assertThat(sessao.valida(agora.plusSeconds(8 * 3600))).isFalse();
+        for (int hora : new int[] {7, 14, 21}) {
+            sessao.registrarAtividade(agora.plusSeconds(hora * 3600));
+        }
+        assertThat(sessao.valida(agora.plusSeconds(24 * 3600 - 1))).isTrue();
+        assertThat(sessao.valida(agora.plusSeconds(24 * 3600))).isFalse();
+        assertThatThrownBy(() -> sessao.rotacionar(agora.plusSeconds(24 * 3600)))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(sessao.getGeracao()).isZero();
+    }
+
+    @Test
+    void revogacaoIrreversivelENaoAlteraPrimeiroInstante() {
+        var sessao = new Sessao(UUID.randomUUID(), agora);
+        sessao.rotacionar(agora.plusSeconds(1));
+        assertThat(sessao.getGeracao()).isEqualTo(1);
+        sessao.revogar(agora.plusSeconds(2));
+        sessao.revogar(agora.plusSeconds(3));
+        assertThat(sessao.getRevogadaEm()).isEqualTo(agora.plusSeconds(2));
+        assertThat(sessao.valida(agora.plusSeconds(4))).isFalse();
+        assertThatThrownBy(() -> sessao.registrarAtividade(agora.plusSeconds(4)))
+                .isInstanceOf(IllegalStateException.class);
+    }
+}

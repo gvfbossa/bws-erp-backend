@@ -225,7 +225,8 @@ admite application/problem+json; caso contrário, esses dois erros não têm cor
 
 | Rotas | Contrato |
 |---|---|
-| POST /auth/login; GET /auth/me | email/senha → accessToken,expiresIn,usuario; perfil atual |
+| POST /auth/login; GET /auth/me | login com antiforgery → accessToken,expiresIn,usuario; me com Bearer/sid |
+| GET /auth/csrf; POST /auth/refresh, /auth/logout, /auth/logout-all | bootstrap antiforgery e sessão por cookie; ver contrato 04.1A |
 | GET/POST /usuarios; PATCH /usuarios/{id} | somente admin; impedir remoção do último admin ativo |
 | GET/POST /produtos; GET/PATCH /produtos/{id} | consulta autenticada, escrita admin |
 | GET/POST /clientes; GET/PATCH /clientes/{id} | ambos os perfis; sem exclusão |
@@ -295,7 +296,9 @@ instante atual também é rejeitado. Consulte [RELATORIO_CORRECOES_BLOCO_01.md](
 para as evidências e os testes das correções, mantendo a auditoria original
 como registro histórico.
 
-Apenas login e health são públicos. Actuator expõe somente health, sem
+Health é público; login/bootstrap dispensam Bearer, e refresh/logout usam cookies
+protegidos por antiforgery/origem. Demais APIs exigem Bearer com sessão válida.
+Actuator expõe somente health, sem
 detalhes. `/v3/api-docs` e Swagger UI exigem ADMIN autenticado. Os testes usam
 um segredo exclusivamente sintético. Não registrar corpos de login, tokens,
 hashes de senha ou dados pessoais.
@@ -486,3 +489,15 @@ retenção/acesso; não desative logs globalmente. Esses parâmetros não foram
 aplicados a nenhum servidor de desenvolvimento/produção existente. Controle com
 canário técnico comprovou que defaults de servidor podem expor statement;
 proteções Hibernate/driver não governam esse canal.
+
+## Sessões — Fase 04, Bloco 04.1A
+
+Login e renovação exigem bootstrap `GET /api/v1/auth/csrf`, cookies, origem
+permitida e `X-CSRF-TOKEN`; seguir [API_CONTRACT.md](API_CONTRACT.md). JWTs sem
+sid deixam de ser aceitos. O frontend existente precisa integrar o novo fluxo.
+`BWSERP_CORS_ORIGINS` deve conter a origem pública exata também na topologia de
+mesma origem. Cookies são Secure por padrão; para desenvolvimento HTTP local,
+`BWSERP_AUTH_COOKIE_SECURE=false` só é permitido com allowlist de loopback.
+Sem alteração automática de proxy, Compose ou infraestrutura. Flyway aplica V2;
+V1 continua intacta. Resultado e limitação do gate PostgreSQL em
+[RELATORIO_FASE_04_BLOCO_01A.md](RELATORIO_FASE_04_BLOCO_01A.md).

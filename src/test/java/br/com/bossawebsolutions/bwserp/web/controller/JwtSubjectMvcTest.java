@@ -6,12 +6,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import br.com.bossawebsolutions.bwserp.application.mapper.UsuarioMapper;
+import br.com.bossawebsolutions.bwserp.application.security.AuthCookieFilter;
 import br.com.bossawebsolutions.bwserp.application.security.LoginLimiter;
 import br.com.bossawebsolutions.bwserp.application.service.AuthService;
 import br.com.bossawebsolutions.bwserp.application.service.UsuarioService;
 import br.com.bossawebsolutions.bwserp.config.JsonConfig;
 import br.com.bossawebsolutions.bwserp.config.SegurancaConfig;
+import br.com.bossawebsolutions.bwserp.domain.entity.Sessao;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
+import br.com.bossawebsolutions.bwserp.domain.repository.RefreshTokenRepository;
+import br.com.bossawebsolutions.bwserp.domain.repository.SessaoRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import br.com.bossawebsolutions.bwserp.domain.support.EntidadesFixture;
 import br.com.bossawebsolutions.bwserp.web.exception.Erros;
@@ -45,20 +49,22 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(controllers = { AuthController.class, UsuariosController.class })
-@Import({ SegurancaConfig.class, JsonConfig.class, LoginLimiter.class, UsuarioService.class, Erros.class,
+@Import({ AuthService.class, AuthCookieFilter.class, SegurancaConfig.class, JsonConfig.class, LoginLimiter.class, UsuarioService.class, Erros.class,
         ErrosSeguranca.class, JwtSubjectMvcTest.Mapeamento.class })
 @TestPropertySource(properties = "bwserp.jwt-secret=QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU2Nzg=")
-@MockitoBean(types = { UsuarioRepository.class, AuthService.class })
+@MockitoBean(types = { UsuarioRepository.class, SessaoRepository.class, RefreshTokenRepository.class })
 class JwtSubjectMvcTest {
 
     private final MockMvc mvc;
     private final JwtEncoder encoder;
     private final JwtDecoder decoder;
     private final UsuarioRepository usuarios;
+    private final SessaoRepository sessoes;
     private final UUID id = UUID.fromString("00000000-0000-0000-0000-000000000001");
 
     @Autowired
-    JwtSubjectMvcTest(MockMvc mvc, JwtEncoder encoder, JwtDecoder decoder, UsuarioRepository usuarios) {
+    JwtSubjectMvcTest(MockMvc mvc, JwtEncoder encoder, JwtDecoder decoder, UsuarioRepository usuarios, SessaoRepository sessoes) {
+        this.sessoes = sessoes;
         this.mvc = mvc;
         this.encoder = encoder;
         this.decoder = decoder;
@@ -67,7 +73,7 @@ class JwtSubjectMvcTest {
 
     private String token(String subject) {
         var claims = JwtClaimsSet.builder().issuer("bwserp").audience(List.of("bwserp-api"))
-                .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(900)).claim("perfil", "ADMIN");
+                .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(900)).claim("perfil", "ADMIN").claim("sid", id.toString());
         if (subject != null) {
             claims.claim("sub", subject);
         }
@@ -97,33 +103,38 @@ class JwtSubjectMvcTest {
 
     @Test
     void usuarioInexistenteRetorna401ComServicoReal() throws Exception {
-        when(usuarios.findById(id)).thenReturn(Optional.empty());
+        when(usuarios.bloquear(id)).thenReturn(Optional.empty());
         String token = token(id.toString());
         assertThat(decoder.decode(token).getSubject()).isEqualTo(id.toString());
         exigir401(token);
-        verify(usuarios).findById(id);
+        verify(usuarios).bloquear(id);
     }
 
     @Test
     void usuarioInativoRetorna401ComServicoReal() throws Exception {
         var usuario = EntidadesFixture.identificar(EntidadesFixture.usuario(Perfil.ADMIN), id);
         usuario.atualizar(null, null, false, id);
+        when(usuarios.bloquear(id)).thenReturn(Optional.of(usuario));
         when(usuarios.findById(id)).thenReturn(Optional.of(usuario));
+        when(sessoes.bloquear(id)).thenReturn(Optional.of(EntidadesFixture.identificar(new Sessao(id, Instant.now()), id)));
         exigir401(token(id.toString()));
-        verify(usuarios).findById(id);
+        verify(usuarios).bloquear(id);
     }
 
     @ParameterizedTest
     @EnumSource(Perfil.class)
     void subjectValidoUsaAtividadeEPerfilDoServidor(Perfil perfil) throws Exception {
         var usuario = EntidadesFixture.identificar(EntidadesFixture.usuario(perfil), id);
+        when(usuarios.bloquear(id)).thenReturn(Optional.of(usuario));
         when(usuarios.findById(id)).thenReturn(Optional.of(usuario));
+        when(sessoes.bloquear(id)).thenReturn(Optional.of(EntidadesFixture.identificar(new Sessao(id, Instant.now()), id)));
         mvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + token(id.toString())))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id.toString()))
                 .andExpect(jsonPath("$.ativo").value(true)).andExpect(jsonPath("$.perfil").value(perfil.name()))
                 .andExpect(jsonPath("$.senhaHash").doesNotExist());
         // Uma leitura na autenticação e outra no caso de uso /me.
-        verify(usuarios, times(2)).findById(id);
+        verify(usuarios).bloquear(id);
+        verify(usuarios).findById(id);
         if (perfil == Perfil.ADMIN) {
             when(usuarios.findAll(any(Pageable.class))).thenReturn(new PageImpl<>(List.of(usuario)));
             mvc.perform(get("/api/v1/usuarios").header("Authorization", "Bearer " + token(id.toString())))
@@ -138,7 +149,7 @@ class JwtSubjectMvcTest {
 
     @Test
     void falhaInesperadaDoRepositorioNaoViraFalhaDeCredenciais() {
-        when(usuarios.findById(id)).thenThrow(new IllegalArgumentException("MARCADOR_INTERNO_SINTETICO"));
+        when(usuarios.bloquear(id)).thenThrow(new IllegalArgumentException("MARCADOR_INTERNO_SINTETICO"));
         assertThatThrownBy(() -> mvc.perform(get("/api/v1/auth/me")
                 .header("Authorization", "Bearer " + token(id.toString()))))
                 .isInstanceOf(IllegalArgumentException.class);

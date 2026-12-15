@@ -42,7 +42,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** Revalida autenticação e autorização no filtro HTTP real conectado ao PostgreSQL. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "bwserp.cors-origins=http://allowed.invalid")
+        properties = {"bwserp.cors-origins=http://allowed.invalid", "server.address=127.0.0.1"})
 class PostgresSecurityBoundaryIT extends PostgresIntegrationTestSupport {
 
     private PostgresLogCapture captured;
@@ -100,7 +100,11 @@ class PostgresSecurityBoundaryIT extends PostgresIntegrationTestSupport {
         });
         produtosCriados.forEach(id -> jdbc.update("delete from produto where id = ?", id));
         clientesCriados.forEach(id -> jdbc.update("delete from cliente where id = ?", id));
-        usuariosCriados.forEach(id -> jdbc.update("delete from usuario where id = ?", id));
+        usuariosCriados.forEach(id -> {
+            jdbc.update("delete from refresh_token where sessao_id in (select id from sessao where usuario_id = ?)", id);
+            jdbc.update("delete from sessao where usuario_id = ?", id);
+            jdbc.update("delete from usuario where id = ?", id);
+        });
         vendasCriadas.clear();
         lotesCriados.clear();
         produtosCriados.clear();
@@ -130,7 +134,7 @@ class PostgresSecurityBoundaryIT extends PostgresIntegrationTestSupport {
         var loginResponse = send("POST", "/api/v1/auth/login", null,
                 "{\"email\":\"" + adminEmail() + "\",\"senha\":\"" + adminPassword() + "\"}", null);
         assertThat(loginResponse.statusCode()).isEqualTo(200);
-        assertThat(loginResponse.headers().firstValue("Set-Cookie")).isEmpty();
+        assertThat(loginResponse.headers().allValues("Set-Cookie")).hasSize(2);
         assertThat(get("/api/v1/auth/me", adminToken).headers().firstValue("Set-Cookie")).isEmpty();
         assertThat(get("/api/v1/auth/me", null).statusCode()).isEqualTo(401);
 
@@ -153,16 +157,19 @@ class PostgresSecurityBoundaryIT extends PostgresIntegrationTestSupport {
         var vendedorView = usuarioService.criar(admin, new UsuariosDto.Criar("Vendedor inativo sintético",
                 "inactive-" + UUID.randomUUID() + "@example.invalid", "Senha-sintetica-123", Perfil.VENDEDOR));
         usuariosCriados.add(vendedorView.id());
-        String vendedorToken = token(vendedorView.id().toString(), Instant.now().plusSeconds(300), "bwserp",
-                "bwserp-api", true);
+        String vendedorToken = login(vendedorView.email(), "Senha-sintetica-123");
         assertThat(get("/v3/api-docs", vendedorToken).statusCode()).isEqualTo(403);
         assertThat(post("/api/v1/usuarios", vendedorToken, "{}", null).statusCode()).isEqualTo(403);
         usuarioService.editar(admin, vendedorView.id(), new UsuariosDto.Editar(null, null, false));
         assertInvalidToken("usuario-inativo", vendedorToken);
 
         usuarioService.editar(admin, vendedorView.id(), new UsuariosDto.Editar(null, Perfil.ADMIN, true));
+        assertInvalidToken("reativacao-nao-restaura-sessao", vendedorToken);
+        vendedorToken = login(vendedorView.email(), "Senha-sintetica-123");
         assertThat(get("/v3/api-docs", vendedorToken).statusCode()).isEqualTo(200);
         usuarioService.editar(admin, vendedorView.id(), new UsuariosDto.Editar(null, Perfil.VENDEDOR, true));
+        assertInvalidToken("perfil-revoga-sessao", vendedorToken);
+        vendedorToken = login(vendedorView.email(), "Senha-sintetica-123");
         assertThat(get("/v3/api-docs", vendedorToken).statusCode()).isEqualTo(403);
         assertThat(post("/api/v1/estoque/ajustes", vendedorToken, "{}", null).statusCode()).isEqualTo(403);
 
@@ -224,7 +231,8 @@ class PostgresSecurityBoundaryIT extends PostgresIntegrationTestSupport {
     private String token(String subject, Instant expiresAt, String issuer, String audience, boolean includeSubject) {
         Instant issuedAt = expiresAt != null && expiresAt.isBefore(Instant.now()) ? expiresAt.minusSeconds(60)
                 : Instant.now();
-        var builder = JwtClaimsSet.builder().issuer(issuer).audience(List.of(audience)).issuedAt(issuedAt);
+        var builder = JwtClaimsSet.builder().issuer(issuer).audience(List.of(audience)).issuedAt(issuedAt)
+                .claim("sid", UUID.randomUUID().toString());
         if (expiresAt != null) {
             builder.expiresAt(expiresAt);
         }
@@ -258,6 +266,10 @@ class PostgresSecurityBoundaryIT extends PostgresIntegrationTestSupport {
 
     private HttpResponse<String> send(String method, String path, String token, String body, String origin,
             String idempotencyKey) throws Exception {
+        if (method.equals("POST") && path.equals("/api/v1/auth/login")) {
+            return PostgresAuthHttp.login(HttpClient.newHttpClient(), URI.create("http://localhost:" + port + path),
+                    body, "http://allowed.invalid", json);
+        }
         var builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
         if (token != null) {
             builder.header("Authorization", "Bearer " + token);

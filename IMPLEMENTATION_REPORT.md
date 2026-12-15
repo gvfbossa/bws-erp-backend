@@ -1,5 +1,113 @@
 # BWS ERP — relatório incremental da Fase 1
 
+## Fase 04 — Bloco 04.1A — encerrado no escopo homologado
+
+### Encerramento técnico — homologação PostgreSQL concluída
+
+Em 15/12/2026, conferidos o log target/f041a-checks/postgres-session-external.log e
+TEST-br.com.bossawebsolutions.bwserp.integration.PostgresSessionIT.xml no target
+isolado. Execução manual encerrada às 14:04:16 UTC: **12 testes, zero falhas, erros
+ou ignorados; BUILD SUCCESS**, PostgreSQL 17.12 real, migrations V1/V2 aplicadas em
+banco vazio. XML confirma 12 casos individuais; duração de 15,619 s (17,044 s no build).
+
+Os 390 testes isolados já aprovados não foram repetidos. Metadados locais registram
+loopback, container não privilegiado, sem binds do host, tmpfs de 256 MiB e limites de
+768 MiB/1 CPU/128 processos; encerramento do container confirmado pelo responsável e
+conexão ativa local ausente. Maven mantido offline/isolado, sem socket Docker,
+.env ou segredos reais; banco de desenvolvimento não utilizado.
+
+**Bloco 04.1A encerrado no escopo técnico homologado.** A pendência específica dos 12
+SQL foi superada; os estados pendentes abaixo são históricos. Mantidos o histórico
+das tentativas e a ausência de conclusão sobre a causa interna do primeiro timeout.
+Continuam pendentes integração frontend, retenção operacional e gates SEC-PRE-01–05
+do 04.5A, além dos demais limites de operação/lançamento documentados. E05A-DEV-01
+permanece restrita ao desenvolvimento: este encerramento não libera publicação
+comercial nem certifica universalmente logs/produção.
+
+Nesta consolidação foram editados somente este documento e o relatório04.1A.
+Sem nova execução de testes ou auditorias e sem alterações de código; sem commit,
+push, deploy ou início de outro bloco. Evidências e parecer final no RELATORIO_FASE_04_BLOCO_01A.md.
+
+### Histórico — investigação de startup e pendência então existente
+
+Em15/12/2026, após timeout do start manual, investigação limitada a15min (início
+13:47:49 UTC). Diagnose executado pelo agente: snap-confine barra CLI e o socket
+retorna PermissionError. Causa interna da falha PostgreSQL não confirmada, sem
+acesso efetivo a logs do host. Não presumir correção ou homologação por hipótese.
+
+Corrigidos erros ocultados pelo script e limpeza após remoção automática. Próxima
+tentativa simplificada usa entrypoint padrão, sem usuário/rootfs/capabilities
+customizados; preserva imagem local sem pull, container exclusivo não privilegiado,
+nenhum bind do host, dados tmpfs limitados e loopback. Maven continua isolado,
+offline, sem socket/.env/HOME real e seleciona somente PostgresSessionIT. A próxima
+tentativa requer terminal com Docker; comandos com limpeza exclusiva e registro
+de resultado estão no relatório04.1A. Nenhum mecanismo novo de infraestrutura.
+
+bash -n e diff --check passaram; produção/pom inalterados desde o checkpoint.
+Nenhum teste executado nesta investigação;390 isolados não repetidos,12 SQL ainda
+pendentes. Por decisão atual do responsável, pendência bloqueante para publicação
+comercial, **não para continuidade do desenvolvimento**. Sem auditoria adicional,
+commit, push, deploy ou início de outro bloco. Registro anterior preservado abaixo.
+
+### Histórico — preparação da homologação PostgreSQL externa
+
+Autorizada execução exclusiva dos12 casos PostgresSessionIT, sem repetir os390
+isolados já aprovados. Docker/imagens locais confirmados pelo responsável; o CLI
+nesta sessão falha no snap-confine (cap_dac_override ausente). Não alterar permissões
+nem expor daemon ao Maven. Preparado suporte externo opcional, mantendo Testcontainers
+como padrão, e HOMOLOGAR_POSTGRES_F041A.sh para start/test/stop de container novo
+exclusivo, PostgreSQL17.12 local (--pull=never), storage tmpfs e porta loopback.
+
+O suporte externo valida identificação exclusiva, banco/usuário sintéticos,
+PostgreSQL17 e schema vazio antes do Flyway; recusa URL arbitrária. O Maven recebe
+somente arquivo de conexão sintética no isolamento existente, sem HOME real/.env/
+socket Docker. Script validado com bash -n e fontes de teste compilados offline;
+nenhum teste executado nesta retomada e zero arquivos de produção/pom alterados.
+Aguardar execução manual do subcomando start pelo responsável antes do gate dos12.
+Homologação ainda pendente; resultados e procedimento no relatório04.1A. Sem commit,
+push, deploy, auditoria adicional ou próximo bloco.
+
+### Histórico — entrega inicial e primeiro gate bloqueado
+
+Em 15/12/2026, autorização específica para renovação segura de sessão. Baseline
+limpo `a0e901b`, que já versiona o aceite/encerramento técnico com ressalvas do
+04.5A, seção 22.7. Mantida E05A-DEV-01; sem reauditoria, upgrades ou novas dependências.
+
+Implementados JWT de 900s com sid obrigatório, sessão PostgreSQL com inatividade
+de 8h/teto de 24h, refresh de 256 bits persistido somente por SHA-256, rotação
+atômica e histórico para detecção de reutilização. Refresh/logout-all em transação
+REQUIRES_NEW com noRollbackFor da falha esperada de autenticação, preservando
+revogação por replay antes do401. Locks usuário → sessão e revogação administrativa
+na própria edição, sem recuperar sessões após reativação. A atividade Bearer válida
+é registrada sob lock; isso serializa acessos do mesmo usuário. Preservadas as
+transações comerciais e as regras do último ADMIN.
+
+V2 aditiva, V1 íntegra. Login/me preservam seus schemas de resposta, com novo
+requisito de sessão/CSRF; refresh/logout/logout-all e bootstrap GET /auth/csrf
+fecham o fluxo aprovado. Bootstrap adicional é necessário para obter antiforgery
+pré-login sem criar HttpSession: double-submit assinado, nonce, expiração e vínculo
+ao refresh; cookies HttpOnly, Secure por padrão, SameSite=Strict, Path=/, sem Domain.
+Secure=false é restrito a origens HTTP de loopback. Allowlist exata também em mesma
+origem; CORS credentials restrito às cinco rotas de cookie. Matchers normalizados
+impedem bypass por segmentos codificados. OpenAPI e especificações afetadas atualizados.
+
+Validação final: clean verify offline com **390 testes isolados, zero falhas,
+erros ou ignorados**, incluindo empacotamento de desenvolvimento. Evidências no
+RELATORIO_FASE_04_BLOCO_01A.md. O gate PostgreSQL foi tentado: 12 erros de
+inicialização, nenhum ignorado, por Docker indisponível no processo isolado;
+nenhum cenário SQL executou. Não confundir compilação dos ITs com homologação.
+O Maven executou offline com cache existente, ambiente limpo e filesystem reduzido;
+na configuração final, settings sintéticos, HOME vazio, sem .env, repositório Git,
+credenciais do usuário ou socket de daemon montados. Nenhuma aquisição/instalação,
+servidor externo, container/volume ou infraestrutura existente alterada. Não foram
+atestados controles de rede/quotas para aquisição de entradas externas.
+
+**Homologação bloqueada pelo gate PostgreSQL17 real**, a executar em ambiente
+compatível com22.7. Frontend segue fora do escopo e precisará integrar o novo
+contrato antes de usar esta versão. Histórico de refresh sem expurgo automático;
+requisições já autorizadas podem concluir. SEC-PRE do04.5A permanece vigente.
+Sem commit, push, deploy, liberação comercial ou próximo bloco.
+
 ## Fase 04 — Bloco 05A — checkpoint bloqueado em 14/12/2026
 
 Análise da coleta consultas-20261214T200609.363777Z concluída localmente:

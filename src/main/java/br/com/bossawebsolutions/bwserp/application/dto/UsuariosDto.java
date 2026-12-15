@@ -32,7 +32,19 @@ public final class UsuariosDto {
     public record Login(@NotBlank @Email @Size(max = 254) String email, @NotBlank @Size(max = 72) String senha) {
     }
 
+    @Schema(name = "CsrfToken")
+    public record Csrf(String csrfToken) {
+        @Override
+        public String toString() {
+            return "Csrf[omitido]";
+        }
+    }
+
     @Schema(name = "UsuarioToken")
     public record Token(String accessToken, long expiresIn, UsuarioView usuario) {
+        @Override
+        public String toString() {
+            return "Token[credenciais omitidas]";
+        }
     }
 }

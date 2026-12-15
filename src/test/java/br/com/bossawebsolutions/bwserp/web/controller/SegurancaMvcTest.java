@@ -12,9 +12,11 @@ import br.com.bossawebsolutions.bwserp.application.dto.PagamentoDto;
 import br.com.bossawebsolutions.bwserp.application.dto.Pagina;
 import br.com.bossawebsolutions.bwserp.application.dto.ProdutoDto;
 import br.com.bossawebsolutions.bwserp.application.dto.Resultado;
+import br.com.bossawebsolutions.bwserp.application.dto.SessaoEmitida;
 import br.com.bossawebsolutions.bwserp.application.dto.UsuariosDto;
 import br.com.bossawebsolutions.bwserp.application.dto.VendaDto;
 import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoException;
+import br.com.bossawebsolutions.bwserp.application.security.AuthCookieFilter;
 import br.com.bossawebsolutions.bwserp.application.security.LoginLimiter;
 import br.com.bossawebsolutions.bwserp.application.service.AuthService;
 import br.com.bossawebsolutions.bwserp.application.service.ClienteService;
@@ -61,10 +63,13 @@ import org.springdoc.webmvc.core.configuration.SpringDocWebMvcConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
@@ -74,11 +79,13 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import tools.jackson.databind.json.JsonMapper;
 
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @WebMvcTest(controllers = { AuthController.class, UsuariosController.class, ProdutoController.class,
         ClienteController.class, EstoqueController.class, VendaController.class, DashboardController.class })
-@Import({ SegurancaConfig.class, LoginLimiter.class, Erros.class, ErrosSeguranca.class, OpenApiConfig.class,
+@Import({ AuthCookieFilter.class, SegurancaConfig.class, LoginLimiter.class, Erros.class, ErrosSeguranca.class, OpenApiConfig.class,
         JsonConfig.class })
 @ImportAutoConfiguration({ SpringDocConfiguration.class, SpringDocWebMvcConfiguration.class,
         SpringDocSecurityConfiguration.class })
@@ -88,6 +95,8 @@ import tools.jackson.databind.json.JsonMapper;
 @MockitoBean(types = { UsuarioService.class, AuthService.class, ProdutoService.class, ClienteService.class,
         EstoqueService.class, VendaService.class, DashboardService.class })
 class SegurancaMvcTest {
+
+    private final AuthCookieFilter cookies;
 
     private final JsonMapper json;
 
@@ -112,7 +121,8 @@ class SegurancaMvcTest {
     @Autowired
     SegurancaMvcTest(JsonMapper json, MockMvc mvc, JwtEncoder encoder, UsuarioService usuarios, AuthService auth,
             ProdutoService produtos, ClienteService clientes, EstoqueService estoque, VendaService vendas,
-            DashboardService dashboard) {
+            DashboardService dashboard, AuthCookieFilter cookies) {
+        this.cookies = cookies;
         this.json = json;
         this.mvc = mvc;
         this.encoder = encoder;
@@ -131,14 +141,27 @@ class SegurancaMvcTest {
         var u = EntidadesFixture.usuario(Perfil.VENDEDOR);
         EntidadesFixture.identificar(u, id);
         u.atualizar(null, perfil, null, null);
-        doReturn(u).when(usuarios).ativo(id);
+        doReturn(u).when(auth).autenticar(eq(id), any());
         return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(),
-                JwtClaimsSet.builder().issuer("bwserp").audience(List.of("bwserp-api")).subject(id.toString())
+                JwtClaimsSet.builder().issuer("bwserp").audience(List.of("bwserp-api")).subject(id.toString()).claim("sid", id.toString())
                 .issuedAt(Instant.now().minusSeconds(20)).expiresAt(expires).build())).getTokenValue();
     }
 
     String token(Perfil perfil) {
         return token(perfil, Instant.now().plusSeconds(900));
+    }
+
+    private RequestPostProcessor antiforgery() {
+        return request -> {
+            if (request.getRequestURI().equals("/api/v1/auth/login")) {
+                var response = new MockHttpServletResponse();
+                String csrf = cookies.emitirCsrf(response, null);
+                request.addHeader("Origin", "http://localhost:4200");
+                request.addHeader("X-CSRF-TOKEN", csrf);
+                request.setCookies(new jakarta.servlet.http.Cookie("__Host-bwserp-csrf", csrf));
+            }
+            return request;
+        };
     }
 
     @Test
@@ -155,7 +178,7 @@ class SegurancaMvcTest {
                 .andExpect(jsonPath("$.components.schemas.VendaView.properties.financeiro").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/vendas'].post.responses['201']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/vendas/{id}/pagamentos'].post.responses['200']").exists())
-                .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.security").isEmpty()).andReturn();
+                .andExpect(jsonPath("$.paths['/api/v1/auth/login'].post.security[0].csrfHeader").isArray()).andReturn();
         String json = result.getResponse().getContentAsString();
         var api = this.json.readTree(json);
         Map<String, List<String>> obrigatorios = Map.ofEntries(Map.entry("VendaItem", List.of("produtoId",
@@ -184,7 +207,16 @@ class SegurancaMvcTest {
             assertThat(respostas.has("415")).isEqualTo(operacao.getValue().has("requestBody"));
             assertThat(respostas.has("429")).isEqualTo(path.getKey().equals("/api/v1/auth/login"));
         }));
-        assertThat(api.path("paths").size()).isEqualTo(19);
+        assertThat(api.path("paths").size()).isEqualTo(23);
+        for (String route : List.of("refresh", "logout", "logout-all")) {
+            var operation = api.path("paths").path("/api/v1/auth/" + route).path("post");
+            assertThat(operation.path("security").get(0).has("refreshCookie")).isTrue();
+            assertThat(operation.path("security").get(0).has("csrfHeader")).isTrue();
+            assertThat(operation.path("responses").path("401").path("headers").has("Cache-Control")).isTrue();
+        }
+        assertThat(api.path("paths").path("/api/v1/auth/logout").path("post").path("responses").has("204")).isTrue();
+        assertThat(api.path("components").path("schemas").path("UsuarioToken").path("properties").has("refreshToken"))
+                .isFalse();
         var versaoEditar = api.path("components").path("schemas").path("ClienteEditar").path("properties")
                 .path("version");
         assertThat(versaoEditar.path("type").asString()).isEqualTo("integer");
@@ -240,7 +272,7 @@ class SegurancaMvcTest {
     @Test
     void inativoETokenExpiradoRejeitados() throws Exception {
         var t = token(Perfil.VENDEDOR);
-        when(usuarios.ativo(id)).thenThrow(new AutenticacaoException("NAO_AUTENTICADO", "Autenticação necessária."));
+        when(auth.autenticar(eq(id), any())).thenThrow(new AutenticacaoException("NAO_AUTENTICADO", "Autenticação necessária."));
         mvc.perform(get("/api/v1/produtos").header("Authorization", "Bearer " + t)).andExpect(status()
                 .isUnauthorized());
         var expirado = token(Perfil.ADMIN, Instant.now().minusSeconds(1));
@@ -301,7 +333,7 @@ class SegurancaMvcTest {
     void limiteLoginRetorna429SemDadosSensitivos() throws Exception {
         when(auth.login(any())).thenReturn(loginSintetico());
         for (int i = 0; i < 10; i++) {
-            mvc.perform(post("/api/v1/auth/login").with(req -> {
+            mvc.perform(post("/api/v1/auth/login").with(antiforgery()).with(req -> {
                 req.setRemoteAddr("192.0.2.42");
                 return req;
             }).contentType(MediaType.APPLICATION_JSON)
@@ -309,7 +341,7 @@ class SegurancaMvcTest {
                     .isOk()).andExpect(jsonPath("$.expiresIn").value(900)).andExpect(jsonPath("$.usuario.id")
                     .value(id.toString()));
         }
-        mvc.perform(post("/api/v1/auth/login").with(req -> {
+        mvc.perform(post("/api/v1/auth/login").with(antiforgery()).with(req -> {
             req.setRemoteAddr("192.0.2.42");
             return req;
         }).contentType(MediaType.APPLICATION_JSON)
@@ -321,7 +353,7 @@ class SegurancaMvcTest {
     @Test
     void loginPublicoMasSemRegistroPublico() throws Exception {
         when(auth.login(any())).thenReturn(loginSintetico());
-        mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/v1/auth/login").with(antiforgery()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"teste@example.invalid\",\"senha\":\"senha-sintetica\"}")).andExpect(status()
                 .isOk()).andExpect(jsonPath("$.accessToken").isNotEmpty()).andExpect(jsonPath("$.expiresIn").value(900))
                 .andExpect(jsonPath("$.usuario.perfil").value("VENDEDOR"));
@@ -352,7 +384,7 @@ class SegurancaMvcTest {
     @ParameterizedTest
     @MethodSource("camposInteirosFracionarios")
     void rejeitaNumerosFracionariosAntesDoServico(String metodo, String rota, String corpo) throws Exception {
-        mvc.perform(request(HttpMethod.valueOf(metodo), rota).header("Authorization", "Bearer " + token(Perfil.ADMIN))
+        mvc.perform(request(HttpMethod.valueOf(metodo), rota).with(antiforgery()).header("Authorization", "Bearer " + token(Perfil.ADMIN))
                 .header("Idempotency-Key", "audit-inteiro").contentType(MediaType.APPLICATION_JSON).content(corpo))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("REQUISICAO_INVALIDA"));
         verifyNoInteractions(vendas, estoque, produtos);
@@ -379,8 +411,9 @@ class SegurancaMvcTest {
         return new UsuariosDto.UsuarioView(id, "Operador sintético", "teste@example.invalid", Perfil.VENDEDOR, true);
     }
 
-    private UsuariosDto.Token loginSintetico() {
-        return new UsuariosDto.Token("token-exclusivamente-sintetico", 900, usuarioSintetico());
+    private SessaoEmitida loginSintetico() {
+        return new SessaoEmitida(new UsuariosDto.Token("token-exclusivamente-sintetico", 900, usuarioSintetico()),
+                "r".repeat(43));
     }
 
     private VendaDto.View vendaSintetica() {
@@ -431,7 +464,7 @@ class SegurancaMvcTest {
     @Test
     void falhaDeLoginIncluiDesafioBearer() throws Exception {
         when(auth.login(any())).thenThrow(new AutenticacaoException("CREDENCIAIS_INVALIDAS", "Credenciais inválidas."));
-        mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/v1/auth/login").with(antiforgery()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"teste@example.invalid\",\"senha\":\"senha-sintetica\"}")).andExpect(status()
                 .isUnauthorized()).andExpect(header().string("WWW-Authenticate", "Bearer")).andExpect(jsonPath("$.code")
                 .value("CREDENCIAIS_INVALIDAS"));
@@ -440,7 +473,7 @@ class SegurancaMvcTest {
     @Test
     void tokenSemExpiracaoEAssinaturaInvalidaRetornam401NoFiltro() throws Exception {
         String semExpiracao = encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(),
-                JwtClaimsSet.builder().issuer("bwserp").audience(List.of("bwserp-api")).subject(id.toString()).build()))
+                JwtClaimsSet.builder().issuer("bwserp").audience(List.of("bwserp-api")).subject(id.toString()).claim("sid", id.toString()).build()))
                 .getTokenValue();
         for (String invalido : List.of(semExpiracao, "token.invalido.sintetico")) {
             mvc.perform(get("/api/v1/produtos").header("Authorization", "Bearer " + invalido)).andExpect(status()
@@ -677,10 +710,11 @@ class SegurancaMvcTest {
     @ParameterizedTest
     @MethodSource("tiposJsonIncompativeis")
     void rejeitaTiposIncompativeisAntesDoServico(String metodo, String rota, String corpo) throws Exception {
-        mvc.perform(request(HttpMethod.valueOf(metodo), rota).header("Authorization", "Bearer " + token(Perfil.ADMIN))
+        mvc.perform(request(HttpMethod.valueOf(metodo), rota).with(antiforgery()).header("Authorization", "Bearer " + token(Perfil.ADMIN))
                 .header("Idempotency-Key", "tipos-json").contentType(MediaType.APPLICATION_JSON).content(corpo))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("REQUISICAO_INVALIDA"));
-        verifyNoInteractions(auth, produtos, clientes, estoque, vendas, dashboard);
+        verify(auth, never()).login(any());
+        verifyNoInteractions(produtos, clientes, estoque, vendas, dashboard);
         verify(usuarios, never()).criar(any(), any());
         verify(usuarios, never()).editar(any(), any(), any());
     }
@@ -697,4 +731,118 @@ class SegurancaMvcTest {
         verify(clientes).editar(any(), eq(id), argThat(d -> d.version() == 0 && Boolean.FALSE.equals(d.ativo())
                 && "".equals(d.documento()) && d.nome() == null && d.telefone() == null && d.tipo() == null));
     }
+    @Test
+    void bootstrapECookiesProtegemLoginSemExporRefreshNoJson() throws Exception {
+        mvc.perform(get("/api/v1/auth/csrf")).andExpect(status().isForbidden());
+        var bootstrap = mvc.perform(get("/api/v1/auth/csrf").header("Origin", "http://localhost:4200"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(cookie().httpOnly("__Host-bwserp-csrf", true))
+                .andExpect(cookie().secure("__Host-bwserp-csrf", true)).andReturn();
+        var csrf = json.readTree(bootstrap.getResponse().getContentAsString()).path("csrfToken").asString();
+        when(auth.login(any())).thenReturn(loginSintetico());
+        var result = mvc.perform(post("/api/v1/auth/login").header("Origin", "http://localhost:4200")
+                .cookie(bootstrap.getResponse().getCookies()).header("X-CSRF-TOKEN", csrf)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"teste@example.invalid\",\"senha\":\"senha-sintetica\"}"))
+                .andExpect(status().isOk()).andExpect(cookie().httpOnly("__Host-bwserp-refresh", true))
+                .andExpect(cookie().secure("__Host-bwserp-refresh", true))
+                .andExpect(cookie().path("__Host-bwserp-refresh", "/"))
+                .andExpect(cookie().sameSite("__Host-bwserp-refresh", "Strict"))
+                .andExpect(jsonPath("$.refreshToken").doesNotExist())
+                .andExpect(header().exists("X-CSRF-TOKEN")).andReturn();
+        var cookie = result.getResponse().getCookie("__Host-bwserp-refresh");
+        assertThat(cookie.getDomain()).isNull();
+        assertThat(cookie.getMaxAge()).isEqualTo(-1);
+        assertThat(result.getResponse().getContentAsString()).doesNotContain("r".repeat(43));
+    }
+
+    @Test
+    void csrfAssinadoOrigemEContextoDoCookieSaoObrigatorios() throws Exception {
+        for (String rota : List.of("login", "refresh", "logout", "logout-all")) {
+            mvc.perform(post("/api/v1/auth/" + rota).header("Origin", "http://localhost:4200"))
+                    .andExpect(status().isForbidden());
+        }
+        mvc.perform(post("/api/v1/auth/refresh").header("Origin", "http://localhost:4200")
+                .header("X-CSRF-TOKEN", "forjado")
+                .cookie(new jakarta.servlet.http.Cookie("__Host-bwserp-csrf", "forjado")))
+                .andExpect(status().isForbidden());
+        var response = new MockHttpServletResponse();
+        String csrf = cookies.emitirCsrf(response, "a".repeat(43));
+        var antiforgery = new jakarta.servlet.http.Cookie("__Host-bwserp-csrf", csrf);
+        var refresh = new jakarta.servlet.http.Cookie("__Host-bwserp-refresh", "b".repeat(43));
+        mvc.perform(post("/api/v1/auth/refresh").header("Origin", "http://localhost:4200")
+                .header("X-CSRF-TOKEN", csrf).cookie(antiforgery, refresh))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/auth/refresh").header("X-CSRF-TOKEN", csrf).cookie(antiforgery))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/auth/refresh").header("Origin", "https://hostil.invalid")
+                .header("X-CSRF-TOKEN", csrf).cookie(antiforgery))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(auth);
+    }
+
+    @Test
+    void refreshEntregaSucessorEErroLimpaCookiesSemExporCredencial() throws Exception {
+        String antigo = "a".repeat(43);
+        var response = new MockHttpServletResponse();
+        String csrf = cookies.emitirCsrf(response, antigo);
+        var antiforgery = new jakarta.servlet.http.Cookie("__Host-bwserp-csrf", csrf);
+        var refresh = new jakarta.servlet.http.Cookie("__Host-bwserp-refresh", antigo);
+        when(auth.refresh(antigo)).thenReturn(loginSintetico());
+        mvc.perform(post("/api/v1/auth/refresh").header("Origin", "http://localhost:4200")
+                .header("X-CSRF-TOKEN", csrf).cookie(antiforgery, refresh))
+                .andExpect(status().isOk()).andExpect(cookie().httpOnly("__Host-bwserp-refresh", true))
+                .andExpect(header().exists("X-CSRF-TOKEN"))
+                .andExpect(jsonPath("$.refreshToken").doesNotExist());
+        when(auth.refresh(antigo)).thenThrow(new AutenticacaoException("NAO_AUTENTICADO", "Autenticação necessária."));
+        mvc.perform(post("/api/v1/auth/refresh").header("Origin", "http://localhost:4200")
+                .header("X-CSRF-TOKEN", csrf).cookie(antiforgery, refresh))
+                .andExpect(status().isUnauthorized()).andExpect(cookie().maxAge("__Host-bwserp-refresh", 0))
+                .andExpect(cookie().maxAge("__Host-bwserp-csrf", 0))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().string(not(containsString(antigo))));
+    }
+
+    @Test
+    void logoutIndividualEGlobalUsamCookieECsrfSemBearer() throws Exception {
+        String bruto = "a".repeat(43);
+        var response = new MockHttpServletResponse();
+        String csrf = cookies.emitirCsrf(response, bruto);
+        for (String rota : List.of("logout", "logout-all")) {
+            mvc.perform(post("/api/v1/auth/" + rota).header("Origin", "http://localhost:4200")
+                    .header("X-CSRF-TOKEN", csrf)
+                    .cookie(new jakarta.servlet.http.Cookie("__Host-bwserp-csrf", csrf),
+                            new jakarta.servlet.http.Cookie("__Host-bwserp-refresh", bruto)))
+                    .andExpect(status().isNoContent()).andExpect(cookie().maxAge("__Host-bwserp-refresh", 0))
+                    .andExpect(content().string(""));
+        }
+        verify(auth).logout(bruto);
+        verify(auth).logoutAll(bruto);
+    }
+
+    @Test
+    void corsPermiteCredentialsSomenteNasRotasAuthEBootstrapAceitaReferer() throws Exception {
+        mvc.perform(options("/api/v1/auth/refresh").header("Origin", "http://localhost:4200")
+                .header("Access-Control-Request-Method", "POST").header("Access-Control-Request-Headers", "X-CSRF-TOKEN"))
+                .andExpect(status().isOk()).andExpect(header().string("Access-Control-Allow-Credentials", "true"));
+        mvc.perform(options("/api/v1/produtos").header("Origin", "http://localhost:4200")
+                .header("Access-Control-Request-Method", "GET"))
+                .andExpect(status().isOk()).andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
+        mvc.perform(options("/api/v1/auth/me").header("Origin", "http://localhost:4200")
+                .header("Access-Control-Request-Method", "GET"))
+                .andExpect(status().isOk()).andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
+        mvc.perform(get("/api/v1/auth/csrf").header("Referer", "http://localhost:4200/app"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void rotasAuthComCaracterCodificadoContinuamExigindoOrigemECsrf() throws Exception {
+        for (String rota : List.of("%6cogin", "%72efresh", "%6cogout", "%6cogout-all")) {
+            mvc.perform(post(java.net.URI.create("/api/v1/auth/" + rota)))
+                    .andExpect(status().isForbidden());
+        }
+        mvc.perform(get(java.net.URI.create("/api/v1/auth/%63srf"))).andExpect(status().isForbidden());
+        verifyNoInteractions(auth);
+    }
+
 }

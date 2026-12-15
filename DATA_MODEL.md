@@ -192,3 +192,14 @@ conteúdo completo, UUID/versões/auditoria/snapshots, 8 PK, 28 FK, 35 CHECK,
 7 UNIQUE, índices e histórico Flyway. Conciliação de estoque/ledger, finanças
 e dashboard e nova operação comercial após recuperação passaram. Não houve
 migration adicional ou relaxamento de constraints.
+
+## Fase 04 — Bloco 04.1A: V2 de sessões
+
+`V2__sessoes_e_refresh_tokens.sql` acrescenta `sessao` (UUID/família, usuário,
+teto absoluto, última atividade, revogação e geração) e `refresh_token`
+(sessão, SHA-256 único, geração e consumo). Ambas usam os campos de Registro.
+FKs restritivas, unicidade sessão/geração, checks temporais/digest e índices por
+usuário/expiração protegem a persistência. V1 preservada integralmente. Nenhum
+refresh bruto, IP, User-Agent ou identidade de empresa é armazenado. O histórico
+de tokens consumidos é conservado; não foi introduzida rotina de expurgo.
+Homologação real da V2 permanece pendente do gate PostgreSQL 17 do 04.1A.

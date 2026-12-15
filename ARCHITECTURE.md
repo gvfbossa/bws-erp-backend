@@ -1,5 +1,5 @@
 # Arquitetura
-Java 21, Spring Boot 4.2.0 (linha OSS suportada; Java 21 preservado), Maven Wrapper, Spring MVC, Data JPA, Hibernate, Security, Validation, MapStruct, Lombok opcional, Flyway, Springdoc, Actuator. PostgreSQL 17, HikariCP. Angular 18+ standalone: escolher versão estável suportada e Node LTS compatível, fixar versões e lockfile. TypeScript strict, Signals para estado local, RxJS HTTP, Reactive Forms, Tailwind, Angular Material, Chart.js e Lucide se compatíveis. Não duplicar bibliotecas sem necessidade. Backend monólito modular com contextos funcionais lógicos de usuários/core, catálogo, clientes, estoque, comercial, financeiro e dashboard. Organização física plana por responsabilidade conforme a seção abaixo; não criar subpackages por contexto sem necessidade concreta documentada. DTOs explícitos, entidades não serializadas, transações em serviços de aplicação. Coordenação entre contextos por serviços públicos; sem ciclos entre serviços e sem abstrações artificiais. Flyway é fonte do schema, ddl-auto=validate. UTC para instantes, LocalDate para validade; BigDecimal para dinheiro. REST JSON, ProblemDetail, paginação. JWT curto (15 min), assinatura forte via segredo externo, BCrypt, sem registro público; token apenas em memória no frontend, novo login após expiração/reload neste MVP. CORS allowlist, autorização no servidor, rate limiting de login ou proteção equivalente, sem cookies de autenticação. Actuator expõe apenas health público sem detalhes. Docker Compose local com banco, API e frontend; banco não exposto por padrão. Nginx para SPA e proxy /api no ambiente local; produção futura Contabo/Nginx/Firebase, não executar. Configuração por env, .env.example sem segredos, .gitignore. Backups e restore documentados. JUnit, Mockito, Testcontainers, MockMvc, Playwright. Sem Kafka, Redis, Kubernetes ou microserviços.
+Java 21, Spring Boot 4.2.0 (linha OSS suportada; Java 21 preservado), Maven Wrapper, Spring MVC, Data JPA, Hibernate, Security, Validation, MapStruct, Lombok opcional, Flyway, Springdoc, Actuator. PostgreSQL 17, HikariCP. Angular 18+ standalone: escolher versão estável suportada e Node LTS compatível, fixar versões e lockfile. TypeScript strict, Signals para estado local, RxJS HTTP, Reactive Forms, Tailwind, Angular Material, Chart.js e Lucide se compatíveis. Não duplicar bibliotecas sem necessidade. Backend monólito modular com contextos funcionais lógicos de usuários/core, catálogo, clientes, estoque, comercial, financeiro e dashboard. Organização física plana por responsabilidade conforme a seção abaixo; não criar subpackages por contexto sem necessidade concreta documentada. DTOs explícitos, entidades não serializadas, transações em serviços de aplicação. Coordenação entre contextos por serviços públicos; sem ciclos entre serviços e sem abstrações artificiais. Flyway é fonte do schema, ddl-auto=validate. UTC para instantes, LocalDate para validade; BigDecimal para dinheiro. REST JSON, ProblemDetail, paginação. JWT curto (15 min), assinatura forte via segredo externo, BCrypt, sem registro público; access token apenas em memória no frontend; sessão persistida e refresh opaco HttpOnly conforme o contrato 04.1A. CORS allowlist, autorização no servidor, rate limiting de login e antiforgery nas rotas de cookie. Actuator expõe apenas health público sem detalhes. Docker Compose local com banco, API e frontend; banco não exposto por padrão. Nginx para SPA e proxy /api no ambiente local; produção futura Contabo/Nginx/Firebase, não executar. Configuração por env, .env.example sem segredos, .gitignore. Backups e restore documentados. JUnit, Mockito, Testcontainers, MockMvc, Playwright. Sem Kafka, Redis, Kubernetes ou microserviços.
 
 Identidade técnica obrigatória: workspace bwserp, backend diretamente na raiz bws-erp/ de workspace/backend/ (sem subpasta intermediária), groupId br.com.bossawebsolutions, artifactId bwserp-backend, package base br.com.bossawebsolutions.bwserp, banco PostgreSQL bwserp, projeto Compose bwserp. Usar prefixo bwserp em imagens, serviços ou volumes quando necessário. Nome de aplicação BWS ERP. Não usar ALHUME em identificadores técnicos ou branding padrão; apenas em dados sintéticos de validação opcionais.
 
@@ -233,3 +233,27 @@ statement/parâmetros de erro e com SQLState no prefixo. Configuração de produ
 precisa de homologação própria; não há garantia universal sobre todos os logs.
 Backup/restore independente validou conteúdo, Flyway, Hibernate e continuidade.
 Fase 2 técnica encerrada no escopo exercitado; Fase 3 aguarda autorização.
+
+## Fase 04 — Bloco 04.1A: renovação segura de sessão
+
+Access JWT de 15min com sid obrigatório; sessão/família e histórico de digests
+no PostgreSQL via V2. Ordem de locks usuário → sessão em login, refresh, logout
+e validação Bearer; a edição administrativa mantém locks globais ordenados de
+usuários e revoga as sessões do alvo na mesma transação. As consultas iniciais
+de localização do refresh são escalares, evitando entidades obsoletas antes dos
+locks. Cada autenticação válida registra atividade (8h), respeitando teto de24h.
+Esse desenho serializa brevemente autenticações do mesmo usuário; BCrypt no
+login também ocorre sob seu lock. Não adiciona cache ou infraestrutura.
+
+Refresh/logout-all usam REQUIRES_NEW e noRollbackFor restrito à exceção esperada
+de autenticação: a revogação por replay comita antes do401, mesmo quando o
+chamador sofre rollback. Outros erros revertem consumo, sucessor e alterações
+locais. Sem janela de tolerância, sem sessão HTTP do servlet, sem alterações
+nas transações comerciais. Requisições já autorizadas podem concluir; não há
+revogação retroativa de commits. Sessão inválida impede a próxima autenticação.
+
+Antiforgery assinado e vinculado ao cookie, origem exata e bootstrap GET explícito
+ficam no filtro/adaptador HTTP; cookie não autentica módulos comerciais. Prazos,
+fluxo HTTP e configuração em API_CONTRACT.md. O frontend ainda precisa integrar
+esse contrato em trabalho autorizado próprio; nenhuma implementação frontend
+foi feita neste bloco. Nenhuma abstração de multiempresa foi antecipada.

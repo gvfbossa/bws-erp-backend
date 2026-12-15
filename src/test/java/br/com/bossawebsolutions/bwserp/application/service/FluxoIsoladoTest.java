@@ -2,6 +2,7 @@ package br.com.bossawebsolutions.bwserp.application.service;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
+
 import br.com.bossawebsolutions.bwserp.application.dto.EstoqueDto.Ajuste;
 import br.com.bossawebsolutions.bwserp.application.dto.EstoqueDto.Entrada;
 import br.com.bossawebsolutions.bwserp.application.dto.PagamentoDto;
@@ -24,6 +25,7 @@ import br.com.bossawebsolutions.bwserp.domain.repository.LoteRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.MovEstoqueRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.PagamentoRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.ProdutoRepository;
+import br.com.bossawebsolutions.bwserp.domain.repository.SessaoRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.VendaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.projection.TotalRecebidoProjection;
@@ -65,7 +67,8 @@ class FluxoIsoladoTest {
         when(usuarioRepo.bloquear(vendedor.id())).thenReturn(Optional.of(operador));
         when(usuarioRepo.bloquear(admin.id())).thenReturn(Optional.of(administrador));
         var usuarios = new UsuarioService(usuarioRepo, mock(PasswordEncoder.class),
-                Mappers.getMapper(UsuarioMapper.class));
+                Mappers.getMapper(UsuarioMapper.class),
+                mock(SessaoRepository.class), clock);
         var produtoRepo = mock(ProdutoRepository.class);
         var produtos = new ProdutoService(produtoRepo, Mappers.getMapper(ProdutoMapper.class));
         var produto = EntidadesFixture.produto(true);

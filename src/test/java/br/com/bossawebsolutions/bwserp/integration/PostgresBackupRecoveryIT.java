@@ -256,7 +256,8 @@ class PostgresBackupRecoveryIT extends PostgresIntegrationTestSupport {
                 "--bwserp.bootstrap.email=" + (database.startsWith("bwserp_restore_")
                         ? "must-not-replace@example.invalid" : adminEmail()),
                 "--bwserp.bootstrap.senha=" + (database.startsWith("bwserp_restore_") ? "invalid" : adminPassword()),
-                "--server.port=0");
+                "--server.port=0", "--server.address=127.0.0.1",
+                "--bwserp.cors-origins=http://localhost:4200");
     }
 
     private InstantMeasure dump(String database) throws Exception {
@@ -340,8 +341,10 @@ class PostgresBackupRecoveryIT extends PostgresIntegrationTestSupport {
 
     private String login(ConfigurableApplicationContext context, String email, String password) throws Exception {
         int port = ((WebServerApplicationContext) context).getWebServer().getPort();
-        var response = request(port, "POST", "/api/v1/auth/login", null,
-                "{\"email\":\"" + email + "\",\"senha\":\"" + password + "\"}");
+        var response = PostgresAuthHttp.login(HttpClient.newHttpClient(),
+                URI.create("http://localhost:" + port + "/api/v1/auth/login"),
+                "{\"email\":\"" + email + "\",\"senha\":\"" + password + "\"}",
+                "http://localhost:4200", context.getBean(JsonMapper.class));
         assertThat(response.statusCode()).isEqualTo(200);
         return context.getBean(JsonMapper.class).readTree(response.body()).path("accessToken").asString();
     }

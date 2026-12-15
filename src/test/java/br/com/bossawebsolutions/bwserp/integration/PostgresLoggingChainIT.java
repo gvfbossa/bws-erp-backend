@@ -70,7 +70,7 @@ class PostgresLoggingChainIT extends PostgresIntegrationTestSupport {
         List<String> sensitive = new ArrayList<>(List.of(marker, adminEmail(), adminPassword(),
                 admin.getSenhaHash(), secret, POSTGRES.getPassword()));
         try (var capture = new PostgresLogCapture()) {
-            String token = auth.login(new UsuariosDto.Login(adminEmail(), adminPassword())).accessToken();
+            String token = auth.login(new UsuariosDto.Login(adminEmail(), adminPassword())).token().accessToken();
             sensitive.add(token);
             assertThat(emf.getProperties().get("hibernate.jdbc.log.errors").toString()).isEqualTo("false");
             assertThat(emf.getProperties().get("hibernate.jdbc.batch_size").toString()).isEqualTo("5");

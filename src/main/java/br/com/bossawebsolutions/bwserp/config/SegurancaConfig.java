@@ -1,8 +1,9 @@
 package br.com.bossawebsolutions.bwserp.config;
 
 import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoException;
+import br.com.bossawebsolutions.bwserp.application.security.AuthCookieFilter;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
-import br.com.bossawebsolutions.bwserp.application.service.UsuarioService;
+import br.com.bossawebsolutions.bwserp.application.service.AuthService;
 import br.com.bossawebsolutions.bwserp.web.exception.ErrosSeguranca;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import java.time.Clock;
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.UUID;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -39,6 +41,7 @@ import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -82,16 +85,21 @@ public class SegurancaConfig {
         timestamp.setClock(clock);
         var expiracao = new JwtClaimValidator<Instant>(JwtClaimNames.EXP, exp -> exp != null && clock.instant()
                 .isBefore(exp));
-        OAuth2TokenValidator<Jwt> audiencia = jwt -> jwt.getAudience() != null && jwt.getAudience()
-                .contains("bwserp-api") ? OAuth2TokenValidatorResult.success() : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"));
+        OAuth2TokenValidator<Jwt> audiencia = jwt -> jwt.getAudience() != null
+                && jwt.getAudience().contains("bwserp-api") ? OAuth2TokenValidatorResult.success()
+                        : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"));
         var subject = new JwtClaimValidator<String>(JwtClaimNames.SUB, SegurancaConfig::subjectValido);
+        OAuth2TokenValidator<Jwt> sid = jwt -> jwt.getClaims().get("sid") instanceof String valor
+                && subjectValido(valor) ? OAuth2TokenValidatorResult.success()
+                        : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"));
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(timestamp, expiracao,
-                new JwtIssuerValidator("bwserp"), audiencia, subject));
+                new JwtIssuerValidator("bwserp"), audiencia, subject, sid));
         return decoder;
     }
 
     @Bean
-    SecurityFilterChain security(HttpSecurity http, UsuarioService usuarios, ErrosSeguranca errosSeguranca,
+    SecurityFilterChain security(HttpSecurity http, AuthService auth, AuthCookieFilter cookieFilter,
+            ErrosSeguranca errosSeguranca,
             @Value("${bwserp.cors-origins:}") String origins) throws Exception {
         var cors = new CorsConfiguration();
         cors.setAllowedOrigins(Arrays.stream(origins.split(",")).map(String::strip).filter(s -> !s.isEmpty()
@@ -99,16 +107,27 @@ public class SegurancaConfig {
         cors.setAllowedMethods(List.of("GET", "POST", "PATCH", "OPTIONS"));
         cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key"));
         cors.setAllowCredentials(false);
+        var authCors = new CorsConfiguration(cors);
+        authCors.setAllowCredentials(true);
+        authCors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key", "X-CSRF-TOKEN"));
+        authCors.setExposedHeaders(List.of("X-CSRF-TOKEN"));
         var source = new UrlBasedCorsConfigurationSource();
+        for (String route : List.of("csrf", "login", "refresh", "logout", "logout-all")) {
+            source.registerCorsConfiguration("/api/v1/auth/" + route, authCors);
+        }
         source.registerCorsConfiguration("/**", cors);
+        // Antiforgery assinado no filtro específico; demais módulos continuam Bearer.
         http.csrf(c -> c.disable())
+                .addFilterBefore(cookieFilter, BearerTokenAuthenticationFilter.class)
                 .cors(c -> c.configurationSource(source))
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(c -> c.disable())
                 .formLogin(c -> c.disable())
                 .httpBasic(c -> c.disable())
                 .authorizeHttpRequests(a -> a
-                        .requestMatchers("/api/v1/auth/login", "/actuator/health").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/refresh",
+                                "/api/v1/auth/logout", "/api/v1/auth/logout-all").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf", "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/produtos", "/api/v1/estoque/entradas",
                                 "/api/v1/estoque/ajustes", "/api/v1/vendas/*/cancelamento",
                                 "/api/v1/vendas/*/pagamentos/*/estorno").hasRole("ADMIN")
@@ -118,17 +137,24 @@ public class SegurancaConfig {
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e.authenticationEntryPoint(errosSeguranca).accessDeniedHandler(errosSeguranca))
                 .oauth2ResourceServer(o -> o.authenticationEntryPoint(errosSeguranca)
-                        .jwt(j -> j.jwtAuthenticationConverter(jwt -> autenticar(jwt, usuarios))));
+                        .jwt(j -> j.jwtAuthenticationConverter(jwt -> autenticar(jwt, auth))));
         return http.build();
     }
 
-    private UsernamePasswordAuthenticationToken autenticar(Jwt jwt, UsuarioService usuarios) {
-        if (!subjectValido(jwt.getSubject())) {
+    @Bean
+    FilterRegistrationBean<AuthCookieFilter> cookieFilterRegistration(AuthCookieFilter filter) {
+        var registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    private UsernamePasswordAuthenticationToken autenticar(Jwt jwt, AuthService auth) {
+        if (!subjectValido(jwt.getSubject()) || !subjectValido(jwt.getClaimAsString("sid"))) {
             throw new OAuth2AuthenticationException(new OAuth2Error("invalid_token"));
         }
         var usuarioId = UUID.fromString(jwt.getSubject());
         try {
-            var usuario = usuarios.ativo(usuarioId);
+            var usuario = auth.autenticar(usuarioId, UUID.fromString(jwt.getClaimAsString("sid")));
             var operador = new Operador(usuario.getId(), usuario.getPerfil());
             var autoridade = new SimpleGrantedAuthority("ROLE_" + usuario.getPerfil().name());
             return new UsernamePasswordAuthenticationToken(operador, jwt, List.of(autoridade));
