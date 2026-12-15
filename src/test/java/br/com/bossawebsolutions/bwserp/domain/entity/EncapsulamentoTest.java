@@ -31,7 +31,7 @@ class EncapsulamentoTest {
     static Stream<Class<? extends Registro>> entidades() {
         return Stream.of(Registro.class, RegistroEmpresa.class, Empresa.class, Usuario.class, Cliente.class, Produto.class,
                 Lote.class, MovEstoque.class,
-                Venda.class, ItemVenda.class, Pagamento.class, Sessao.class, RefreshToken.class);
+                Venda.class, ItemVenda.class, Pagamento.class, Sessao.class, RefreshToken.class, RecuperacaoSenha.class);
     }
 
     @ParameterizedTest

@@ -18,13 +18,16 @@ import br.com.bossawebsolutions.bwserp.application.dto.UsuariosDto;
 import br.com.bossawebsolutions.bwserp.application.dto.VendaDto;
 import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoException;
 import br.com.bossawebsolutions.bwserp.application.security.AuthCookieFilter;
+import br.com.bossawebsolutions.bwserp.application.security.ContaPublicaLimiter;
 import br.com.bossawebsolutions.bwserp.application.security.LoginLimiter;
 import br.com.bossawebsolutions.bwserp.application.service.AuthService;
+import br.com.bossawebsolutions.bwserp.application.service.CadastroEmpresaService;
 import br.com.bossawebsolutions.bwserp.application.service.ClienteService;
 import br.com.bossawebsolutions.bwserp.application.service.DashboardService;
 import br.com.bossawebsolutions.bwserp.application.service.EstoqueService;
 import br.com.bossawebsolutions.bwserp.application.service.OperacaoService;
 import br.com.bossawebsolutions.bwserp.application.service.ProdutoService;
+import br.com.bossawebsolutions.bwserp.application.service.RecuperacaoSenhaService;
 import br.com.bossawebsolutions.bwserp.application.service.UsuarioService;
 import br.com.bossawebsolutions.bwserp.application.service.VendaService;
 import br.com.bossawebsolutions.bwserp.config.JsonConfig;
@@ -83,19 +86,22 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @WebMvcTest(controllers = { AuthController.class, UsuariosController.class, ProdutoController.class,
-        ClienteController.class, EstoqueController.class, VendaController.class, DashboardController.class, OperacaoController.class })
-@Import({ AuthCookieFilter.class, SegurancaConfig.class, LoginLimiter.class, Erros.class, ErrosSeguranca.class, OpenApiConfig.class,
-        JsonConfig.class })
+        ClienteController.class, EstoqueController.class, VendaController.class, DashboardController.class,
+        OperacaoController.class, ContaPublicaController.class })
+@Import({ AuthCookieFilter.class, SegurancaConfig.class, LoginLimiter.class, ContaPublicaLimiter.class, Erros.class,
+        ErrosSeguranca.class, OpenApiConfig.class, JsonConfig.class })
 @ImportAutoConfiguration({ SpringDocConfiguration.class, SpringDocWebMvcConfiguration.class,
         SpringDocSecurityConfiguration.class })
 @EnableConfigurationProperties(SpringDocConfigProperties.class)
 @TestPropertySource(properties = { "bwserp.jwt-secret=QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU2Nzg=",
         "bwserp.cors-origins=http://localhost:4200" })
 @MockitoBean(types = { UsuarioService.class, AuthService.class, ProdutoService.class, ClienteService.class,
-        EstoqueService.class, VendaService.class, DashboardService.class, OperacaoService.class })
+        EstoqueService.class, VendaService.class, DashboardService.class, OperacaoService.class,
+        CadastroEmpresaService.class, RecuperacaoSenhaService.class })
 class SegurancaMvcTest {
 
     private final AuthCookieFilter cookies;
@@ -122,10 +128,15 @@ class SegurancaMvcTest {
 
     private final OperacaoService operacoes;
 
+    private final CadastroEmpresaService cadastroPublico;
+
+    private final RecuperacaoSenhaService recuperacaoSenha;
+
     @Autowired
     SegurancaMvcTest(JsonMapper json, MockMvc mvc, JwtEncoder encoder, UsuarioService usuarios, AuthService auth,
             ProdutoService produtos, ClienteService clientes, EstoqueService estoque, VendaService vendas,
-            DashboardService dashboard, AuthCookieFilter cookies, OperacaoService operacoes) {
+            DashboardService dashboard, AuthCookieFilter cookies, OperacaoService operacoes,
+            CadastroEmpresaService cadastroPublico, RecuperacaoSenhaService recuperacaoSenha) {
         this.cookies = cookies;
         this.json = json;
         this.mvc = mvc;
@@ -138,6 +149,8 @@ class SegurancaMvcTest {
         this.vendas = vendas;
         this.dashboard = dashboard;
         this.operacoes = operacoes;
+        this.cadastroPublico = cadastroPublico;
+        this.recuperacaoSenha = recuperacaoSenha;
     }
 
     UUID id = UUID.randomUUID();
@@ -193,7 +206,10 @@ class SegurancaMvcTest {
                 "nome", "precoVenda", "perecivel")), Map.entry("PagamentoCriar", List.of("forma", "valor")),
                 Map.entry("ClienteCriar", List.of("nome", "tipo")), Map.entry("ClienteEditar", List.of("version")),
                 Map.entry("UsuarioCriar", List.of("nome", "email", "senha", "perfil")), Map.entry("UsuarioLogin",
-                List.of("email", "senha")), Map.entry("VendaMotivo", List.of("motivo")));
+                List.of("email", "senha")), Map.entry("VendaMotivo", List.of("motivo")),
+                Map.entry("CadastroEmpresaPublico",
+                        List.of("nomeResponsavel", "cpf", "email", "telefone", "senha", "endereco")),
+                Map.entry("EnderecoCadastroPublico", List.of("cep", "logradouro", "numero", "bairro", "cidade", "uf")));
         obrigatorios.forEach((schema, campos) -> {
             List<String> reais = new ArrayList<>();
             api.path("components").path("schemas").path(schema).path("required").forEach(n -> reais.add(n.asString()));
@@ -210,9 +226,27 @@ class SegurancaMvcTest {
             assertThat(respostas.path("401").path("headers").has("WWW-Authenticate")).isTrue();
             assertThat(respostas.path("405").path("headers").has("Allow")).isTrue();
             assertThat(respostas.has("415")).isEqualTo(operacao.getValue().has("requestBody"));
-            assertThat(respostas.has("429")).isEqualTo(path.getKey().equals("/api/v1/auth/login"));
+            assertThat(respostas.has("429")).isEqualTo(List.of("/api/v1/auth/login", ContaPublicaController.CADASTRO,
+                    ContaPublicaController.SOLICITACAO, ContaPublicaController.REDEFINICAO).contains(path.getKey()));
         }));
-        assertThat(api.path("paths").size()).isEqualTo(25);
+        assertThat(api.path("paths").size()).isEqualTo(28);
+        var cadastro = api.path("components").path("schemas").path("CadastroEmpresaPublico");
+        assertThat(cadastro.path("additionalProperties").asBoolean()).isFalse();
+        assertThat(cadastro.path("if").path("properties").path("cadastrarComoEmpresa").path("const").asBoolean()).isTrue();
+        assertThat(cadastro.path("then").path("required").toString()).contains("razaoSocial", "cnpj");
+        assertThat(cadastro.path("else").path("properties").path("cnpj").path("type").asString()).isEqualTo("null");
+        assertThat(cadastro.path("properties").has("nomeEmpresa")).isFalse();
+        Map.of(ContaPublicaController.CADASTRO, "201", ContaPublicaController.SOLICITACAO, "202",
+                ContaPublicaController.REDEFINICAO, "204").forEach((rota, sucesso) -> {
+                    var operacao = api.path("paths").path(rota).path("post");
+                    assertThat(operacao.path("security").isArray()).isTrue();
+                    assertThat(operacao.path("security").size()).isZero();
+                    assertThat(operacao.path("parameters").isMissingNode()).isTrue();
+                    var resposta = operacao.path("responses").path(sucesso);
+                    assertThat(resposta.path("headers").has("Cache-Control")).isTrue();
+                    assertThat(resposta.path("headers").has("Set-Cookie")).isFalse();
+                    assertThat(resposta.has("content")).isFalse();
+                });
         for (String route : List.of("refresh", "logout", "logout-all")) {
             var operation = api.path("paths").path("/api/v1/auth/" + route).path("post");
             assertThat(operation.path("security").get(0).has("refreshCookie")).isTrue();
@@ -235,6 +269,74 @@ class SegurancaMvcTest {
                 .isFalse();
         Assertions.assertThat(json).doesNotContain("senhaHash", "senha_hash", "payloadHash");
         Files.writeString(Path.of("target/openapi.json"), json);
+    }
+
+    @Test
+    void contaPublicaAceitaJsonSemAutenticacaoEComCacheDesabilitado() throws Exception {
+        mvc.perform(post(ContaPublicaController.CADASTRO).contentType(MediaType.APPLICATION_JSON)
+                .content(cadastroPublicoJson("")))
+                .andExpect(status().isCreated()).andExpect(content().string(""))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().doesNotExist("Set-Cookie"));
+        verify(cadastroPublico).cadastrar(any());
+        mvc.perform(post(ContaPublicaController.SOLICITACAO).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"sintetico@example.invalid\"}"))
+                .andExpect(status().isAccepted()).andExpect(content().string(""))
+                .andExpect(header().string("Cache-Control", "no-store"));
+        verify(recuperacaoSenha).solicitar("sintetico@example.invalid");
+        mvc.perform(post(ContaPublicaController.REDEFINICAO).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("token", "A".repeat(43), "senha", "senha-sintetica-nova"))))
+                .andExpect(status().isNoContent()).andExpect(header().doesNotExist("Set-Cookie"));
+        verify(recuperacaoSenha).redefinir(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "empresaId", "perfil", "situacaoAssinatura", "privilegios", "ativo", "ativacaoPendente",
+            "nomeEmpresa" })
+    void cadastroPublicoRejeitaCamposControladosPeloServidor(String campo) throws Exception {
+        mvc.perform(post(ContaPublicaController.CADASTRO).contentType(MediaType.APPLICATION_JSON)
+                .content(cadastroPublicoJson(",\"" + campo + "\":\"sintetico\"")))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("REQUISICAO_INVALIDA"));
+        verifyNoInteractions(cadastroPublico);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"nomeResponsavel", "cpf", "email", "telefone", "senha", "endereco", "endereco.cep",
+            "endereco.logradouro", "endereco.numero", "endereco.bairro", "endereco.cidade", "endereco.uf"})
+    void cadastroPublicoExigeResponsavelCompletoEEndereco(String campo) throws Exception {
+        var corpo = (ObjectNode) json.readTree(cadastroPublicoJson(""));
+        if (campo.startsWith("endereco.")) {
+            ((ObjectNode) corpo.get("endereco")).remove(campo.substring("endereco.".length()));
+        } else {
+            corpo.remove(campo);
+        }
+        mvc.perform(post(ContaPublicaController.CADASTRO).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(corpo)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDACAO"));
+        verifyNoInteractions(cadastroPublico);
+    }
+
+    @Test
+    void cadastroPublicoLimitaPorIpSemConfiarEmHeaderEnviadoPeloCliente() throws Exception {
+        for (int tentativa = 0; tentativa < 6; tentativa++) {
+            mvc.perform(post(ContaPublicaController.CADASTRO).contentType(MediaType.APPLICATION_JSON)
+                    .with(request -> {
+                        request.setRemoteAddr("192.0.2.40");
+                        return request;
+                    })
+                    .header("X-Forwarded-For", "192.0.2." + (tentativa + 50)).content(cadastroPublicoJson("")))
+                    .andExpect(status().is(tentativa < 5 ? 201 : 429));
+        }
+        verify(cadastroPublico, times(5)).cadastrar(any());
+    }
+
+    private static String cadastroPublicoJson(String extra) {
+        return """
+                {"nomeResponsavel":"Pessoa Responsável Sintética","cpf":"012.345.678-90",
+                 "email":"sintetico@example.invalid","telefone":"(11) 90000-0000","senha":"senha-sintetica-inicial",
+                 "endereco":{"cep":"01000-000","logradouro":"Rua Sintética","numero":"S/N","bairro":"Centro",
+                             "cidade":"Cidade Sintética","uf":"SP"}%s}
+                """.formatted(extra);
     }
 
     @Test

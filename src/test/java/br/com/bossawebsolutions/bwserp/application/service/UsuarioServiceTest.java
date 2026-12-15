@@ -64,8 +64,8 @@ class UsuarioServiceTest {
                 "senha-sintetica-longa", Perfil.VENDEDOR));
         assertThat(view.email()).isEqualTo("teste@example.invalid");
         assertThat(view.nome()).isEqualTo("Operador");
-        verify(repo).saveAndFlush(argThat(u -> u.getSenhaHash().equals("valor-sintetico") && u.getCreatedBy()
-                .equals(admin.id())));
+        verify(repo).saveAndFlush(argThat(u -> u.getSenhaHash().equals("valor-sintetico")
+                && u.getCreatedBy().equals(admin.id()) && u.getCpf() == null && u.getTelefone() == null));
     }
 
     @Test

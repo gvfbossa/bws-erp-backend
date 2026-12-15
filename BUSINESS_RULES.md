@@ -81,3 +81,21 @@ O último ADMIN ativo é protegido por empresa. As consultas e os alertas do
 dashboard usam apenas os dados da própria empresa e preservam a visibilidade
 financeira do vendedor. O bootstrap atende à empresa inicial e reutiliza a
 empresa criada para o legado, preservando seu nome e seus usuários existentes.
+
+## Cadastro público e recuperação de senha — Bloco 04.4A
+
+Todo cadastro público cria um tenant pendente de ativação. Seu primeiro
+usuário recebe ADMIN do servidor e informa nome completo, CPF, email,
+telefone e senha. PF e PJ têm um endereço cadastral. O tenant PF usa o
+nome do responsável e pode receber dados PJ futuramente mantendo sua
+identidade. O tenant PJ usa sua razão social e tem CNPJ. Email, CPF do
+responsável e CNPJ são globalmente únicos. Usuários secundários podem ser
+criados sem CPF e telefone.
+
+PF e PJ têm as mesmas funcionalidades e compartilham o plano aprovado de
+R$ 9,90 mensais. A ativação comercial aguarda a futura integração com Stripe.
+
+Usuários ativos podem redefinir sua senha também enquanto a empresa aguarda
+ativação. A recuperação exige token temporário de uso único e revoga todas as
+sessões do titular na transação da troca de senha. A atividade da empresa
+segue sendo verificada nos fluxos de autenticação.

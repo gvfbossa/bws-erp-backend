@@ -4,6 +4,7 @@ import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoExcepti
 import br.com.bossawebsolutions.bwserp.application.security.AuthCookieFilter;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
 import br.com.bossawebsolutions.bwserp.application.service.AuthService;
+import br.com.bossawebsolutions.bwserp.web.controller.ContaPublicaController;
 import br.com.bossawebsolutions.bwserp.web.exception.ErrosSeguranca;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import java.time.Clock;
@@ -126,7 +127,8 @@ public class SegurancaConfig {
                 .httpBasic(c -> c.disable())
                 .authorizeHttpRequests(a -> a
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/refresh",
-                                "/api/v1/auth/logout", "/api/v1/auth/logout-all").permitAll()
+                                "/api/v1/auth/logout", "/api/v1/auth/logout-all", ContaPublicaController.CADASTRO,
+                                ContaPublicaController.SOLICITACAO, ContaPublicaController.REDEFINICAO).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf", "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/produtos", "/api/v1/estoque/entradas",
                                 "/api/v1/estoque/ajustes", "/api/v1/vendas/*/cancelamento",

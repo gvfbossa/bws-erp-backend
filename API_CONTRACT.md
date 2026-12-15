@@ -257,3 +257,56 @@ Exemplo de preparação de recebimento:
   acrescenta `estornadoPorNomeNoEvento`. Nome nulo indica ausência de
   snapshot histórico. Administração continua condicionada à autorização
   vigente, e o acesso a intenções pertence ao próprio operador.
+
+## Fase 04 — Bloco 04.4A — cadastro público e recuperação de senha
+
+Envie `application/json` e omita Bearer, cookies e antiforgery. Os corpos
+rejeitam campos desconhecidos. As respostas têm `Cache-Control: no-store`
+e os sucessos têm corpo vazio.
+
+| Rota relativa a `/api/v1` | Campos obrigatórios do JSON | Sucesso |
+|---|---|---|
+| `POST /auth/cadastro` | `nomeResponsavel`, `cpf`, `email`, `telefone`, `senha`, `endereco`. Para PJ, também `cadastrarComoEmpresa: true`, `razaoSocial` e `cnpj`. | `201 Created` |
+| `POST /auth/recuperacao-senha/solicitacoes` | `email` | `202 Accepted` |
+| `POST /auth/recuperacao-senha/redefinicao` | `token`, `senha` | `204 No Content` |
+
+- Cadastro cria um tenant pendente de ativação e seu primeiro ADMIN na mesma
+  transação, com vínculo e perfil definidos pelo servidor. Para PF, o nome
+  cadastral do tenant é o nome completo do responsável. Para PJ, é a razão
+  social. `cadastrarComoEmpresa` ausente, nulo ou falso seleciona PF. Nesse
+  caso, deixe `razaoSocial` e `cnpj` ausentes ou nulos. O acesso comercial
+  fica bloqueado e o cadastro não emite sessão.
+- Nome completo tem até 120 caracteres e razão social até 160. Email tem
+  até 254 caracteres e segue a normalização do login. A senha tem de 12 a
+  72 caracteres e no máximo 72 bytes UTF-8. CPF e CNPJ são strings com ou
+  sem máscara e precisam de dígitos verificadores válidos. O CNPJ aceita
+  letras de A a Z, em qualquer caixa, nas primeiras 12 posições. As duas
+  últimas são dígitos. O telefone é uma string brasileira com DDD, com
+  10 ou 11 dígitos nacionais. Aceita formatação e o prefixo opcional 55,
+  com ou sem sinal de mais. O backend guarda os dígitos nacionais.
+- O objeto `endereco` contém `cep`, `logradouro`, `numero`, `bairro`,
+  `cidade` e `uf`, todos obrigatórios e em texto. `complemento` é opcional.
+  O CEP tem oito dígitos e aceita hífen após o quinto. O número aceita
+  `S/N`. A UF é uma sigla brasileira de dois caracteres. Os limites de
+  logradouro, número, bairro, cidade e complemento são 160, 20, 120, 120 e
+  120 caracteres, respectivamente.
+- Email, CPF do responsável e CNPJ são globalmente únicos após normalização,
+  inclusive sob concorrência. Duplicidade retorna `409 EMAIL_DUPLICADO` ou
+  `409 DOCUMENTO_DUPLICADO`, com mensagens sem os valores cadastrados.
+  O contrato de criação de usuários secundários continua sem CPF e telefone.
+- Solicitação retorna o mesmo `202` para email cadastrado, desconhecido ou
+  inativo, inclusive quando o envio falha ou é suprimido. A emissão ocorre
+  fora da requisição HTTP. Uma emissão confirmada substitui o token anterior,
+  mesmo se a entrega falhar. O token tem 43 caracteres Base64URL e vence
+  exatamente 30 minutos após a emissão. A mensagem usa a URL de recuperação
+  configurada com o fragmento `#token=…`. O cliente envia o valor no JSON da
+  redefinição.
+- Token bem formado inexistente, substituído, expirado ou consumido produz
+  `400 TOKEN_RECUPERACAO_INVALIDO`. Em caso de sucesso, o backend consome o
+  token, troca a senha e revoga todas as sessões do titular na mesma
+  transação. O consumidor volta ao fluxo normal de login.
+- Por instância e endereço remoto do servlet, permitem-se 5 cadastros, 10
+  solicitações e 10 redefinições a cada 15 minutos, em janelas independentes.
+  Exceder o limite da rota retorna `429 LIMITE_CONTA_PUBLICA`. Solicitações
+  também têm limite de 3 por email normalizado em 30 minutos, com o mesmo
+  `202` quando excedido.

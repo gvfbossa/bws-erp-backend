@@ -17,7 +17,7 @@ import org.testcontainers.utility.DockerImageName;
 /**
  * PostgreSQL compartilhado somente dentro da JVM da suíte IT. O storage é
  * temporário e Testcontainers remove o container ao encerrar a JVM.
- * Os gates 04.1A e 04.2A aceitam banco externo descartável explicitamente identificado.
+ * Os gates da Fase 04 aceitam banco externo descartável explicitamente identificado.
  */
 abstract class PostgresIntegrationTestSupport {
 
@@ -30,6 +30,9 @@ abstract class PostgresIntegrationTestSupport {
     static final String GATE_MULTIEMPRESA = "PostgresMultiempresaIT,PostgresFlywayIT,PostgresBootstrapIT,"
             + "PostgresConstraintsIT,PostgresJpaPersistenceIT,PostgresRollbackAndFinancialIT,"
             + "PostgresConcurrencyIT,PostgresQueryMeasurementIT,PostgresSessionIT";
+
+    private static final String GATE_CONTAS_PUBLICAS = "PostgresContasPublicasIT,PostgresFlywayIT,PostgresSessionIT,"
+            + "PostgresMultiempresaIT,PostgresBootstrapIT";
 
     private static final ExternalPostgres EXTERNAL = externalPostgres();
 
@@ -73,8 +76,8 @@ abstract class PostgresIntegrationTestSupport {
             return null;
         }
         String testes = System.getProperty("test");
-        if (!"PostgresSessionIT".equals(testes) && !GATE_MULTIEMPRESA.equals(testes)) {
-            throw new IllegalStateException("Banco externo permitido somente para os gates 04.1A e 04.2A.");
+        if (!"PostgresSessionIT".equals(testes) && !GATE_MULTIEMPRESA.equals(testes) && !GATE_CONTAS_PUBLICAS.equals(testes)) {
+            throw new IllegalStateException("Banco externo permitido somente para os gates da Fase 04.");
         }
         var config = new Properties();
         try (var input = Files.newInputStream(Path.of(file))) {

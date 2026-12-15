@@ -44,10 +44,10 @@ class PostgresFlywayIT extends PostgresIntegrationTestSupport {
 
     @Test
     void migrationsAplicamNoBancoVazioReiniciamSemReaplicarEProibemClean() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("4");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("6");
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class))
-                .isEqualTo(4);
+                .isEqualTo(6);
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         assertThat(environment.getProperty("spring.flyway.clean-disabled", Boolean.class)).isTrue();
         assertThat(environment.getProperty("spring.jpa.open-in-view", Boolean.class)).isFalse();
@@ -188,11 +188,30 @@ class PostgresFlywayIT extends PostgresIntegrationTestSupport {
                         .containsExactly(ID_INICIAL);
             }
             assertThat(legado.queryForList("select id from empresa where ativo", UUID.class)).containsExactly(ID_INICIAL);
-            assertThat(configurarFlyway(url).load().migrate().migrationsExecuted).isEqualTo(1);
+            assertThat(configurarFlyway(url).target("4").load().migrate().migrationsExecuted).isEqualTo(1);
             assertThat(legado.queryForObject("select usuario_nome_no_evento from venda where id = ? and empresa_id = ?",
                     String.class, venda, ID_INICIAL)).isNull();
             assertThat(legado.queryForObject("select count(*) from operacao_comercial where empresa_id = ?",
                     Integer.class, ID_INICIAL)).isZero();
+            assertThat(configurarFlyway(url).target("5").load().migrate().migrationsExecuted).isEqualTo(1);
+            UUID pendenteV5 = UUID.randomUUID();
+            legado.update("""
+                    insert into empresa (id, created_at, updated_at, nome, ativo, ativacao_pendente)
+                    values (?, now(), now(), 'Empresa sintética V5', false, true)
+                    """, pendenteV5);
+            assertThat(configurarFlyway(url).load().migrate().migrationsExecuted).isEqualTo(1);
+            assertThat(legado.queryForObject("""
+                    select ativo and not ativacao_pendente and cnpj is null and cep is null
+                    from empresa where id = ?
+                    """,
+                    Boolean.class, ID_INICIAL)).isTrue();
+            assertThat(legado.queryForObject("""
+                    select not ativo and ativacao_pendente and razao_social is null and cnpj is null
+                         and num_nonnulls(cep, logradouro, numero, complemento, bairro, cidade, uf) = 0
+                    from empresa where id = ?
+                    """, Boolean.class, pendenteV5)).isTrue();
+            assertThat(legado.queryForObject("select cpf is null and telefone is null from usuario where id = ?",
+                    Boolean.class, usuario)).isTrue();
             try (var context = reiniciarAplicacao(url)) {
                 var auth = context.getBean(AuthService.class);
                 assertThat(auth.autenticar(usuario, sessao).getEmpresaId()).isEqualTo(ID_INICIAL);

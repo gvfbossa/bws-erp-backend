@@ -9,10 +9,14 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import java.util.Objects;
 import java.util.UUID;
 
 @Entity
-@Table(name = "usuario", uniqueConstraints = @UniqueConstraint(name = "uk_usuario_email", columnNames = "email"))
+@Table(name = "usuario", uniqueConstraints = {
+        @UniqueConstraint(name = "uk_usuario_email", columnNames = "email"),
+        @UniqueConstraint(name = "uk_usuario_cpf", columnNames = "cpf")
+})
 public class Usuario extends RegistroEmpresa {
 
     @Column(nullable = false, length = 120)
@@ -20,6 +24,12 @@ public class Usuario extends RegistroEmpresa {
 
     @Column(nullable = false, length = 254)
     private String email;
+
+    @Column(length = 11)
+    private String cpf;
+
+    @Column(length = 11)
+    private String telefone;
 
     @JsonIgnore
     @Column(name = "senha_hash", nullable = false, length = 100)
@@ -44,12 +54,30 @@ public class Usuario extends RegistroEmpresa {
         auditar(autor);
     }
 
+    public static Usuario responsavelCadastro(UUID empresaId, String nome, String email, String senhaHash,
+            String cpf, String telefone) {
+        var usuario = new Usuario(empresaId, nome, email, senhaHash, Perfil.ADMIN, null);
+        usuario.cpf = Objects.requireNonNull(cpf);
+        usuario.telefone = Objects.requireNonNull(telefone);
+        return usuario;
+    }
+
     public String getNome() {
         return nome;
     }
 
     public String getEmail() {
         return email;
+    }
+
+    @JsonIgnore
+    public String getCpf() {
+        return cpf;
+    }
+
+    @JsonIgnore
+    public String getTelefone() {
+        return telefone;
     }
 
     @JsonIgnore
@@ -63,6 +91,11 @@ public class Usuario extends RegistroEmpresa {
 
     public boolean isAtivo() {
         return ativo;
+    }
+
+    public void redefinirSenha(String senhaHash) {
+        this.senhaHash = senhaHash;
+        auditarAtualizacao(getId());
     }
 
     public void atualizar(String nome, Perfil perfil, Boolean ativo, UUID autor) {

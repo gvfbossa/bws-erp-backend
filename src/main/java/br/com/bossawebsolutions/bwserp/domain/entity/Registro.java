@@ -70,6 +70,10 @@ public abstract class Registro implements Persistable<UUID> {
         if (createdBy == null) {
             createdBy = operador;
         }
+        auditarAtualizacao(operador);
+    }
+
+    protected void auditarAtualizacao(UUID operador) {
         updatedBy = operador;
     }
 

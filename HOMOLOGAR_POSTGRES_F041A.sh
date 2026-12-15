@@ -1,5 +1,5 @@
 #!/bin/bash
-# Banco descartável dos gates PostgreSQL 04.1A e 04.2A. Sem downloads ou volumes.
+# Banco descartável dos gates PostgreSQL da Fase 04. Sem downloads ou volumes.
 set +x
 set -euo pipefail
 umask 077
@@ -13,20 +13,32 @@ build="$project/target/f041a-build"
 settings="$project/target/f041a-checks/settings.xml"
 run_dir="${2:-}"
 if [[ -n "$run_dir" ]]; then
-    [[ "$(dirname -- "$run_dir")" == "$project/target/f042a-external" &&
-        "$(basename -- "$run_dir")" =~ ^run[.][A-Za-z0-9]{8}$ &&
+    run_parent=$(dirname -- "$run_dir")
+    [[ "$(basename -- "$run_dir")" =~ ^run[.][A-Za-z0-9]{8}$ &&
         -d "$run_dir" && ! -L "$run_dir" ]] || fail 'Diretório de homologação inválido.'
+    case "$run_parent" in
+        "$project/target/f042a-external")
+            testes=PostgresMultiempresaIT,PostgresFlywayIT,PostgresBootstrapIT,PostgresConstraintsIT,PostgresJpaPersistenceIT,PostgresRollbackAndFinancialIT,PostgresConcurrencyIT,PostgresQueryMeasurementIT,PostgresSessionIT
+            ;;
+        "$project/target/f044a-external")
+            testes=PostgresContasPublicasIT,PostgresFlywayIT,PostgresSessionIT,PostgresMultiempresaIT,PostgresBootstrapIT
+            ;;
+        *) fail 'Diretório de homologação inválido.' ;;
+    esac
     state="$run_dir/active"
     build="$run_dir/build"
     settings="$run_dir/settings.xml"
-    testes=PostgresMultiempresaIT,PostgresFlywayIT,PostgresBootstrapIT,PostgresConstraintsIT,PostgresJpaPersistenceIT,PostgresRollbackAndFinancialIT,PostgresConcurrencyIT,PostgresQueryMeasurementIT,PostgresSessionIT
 fi
 
 case "${1:-}" in
-    multiempresa)
-        [[ -z "$run_dir" ]] || fail 'O gate multiempresa gera seu próprio diretório.'
-        mkdir -p "$project/target/f042a-external"
-        run_dir=$(mktemp -d "$project/target/f042a-external/run.XXXXXXXX")
+    multiempresa|contas-publicas)
+        [[ -z "$run_dir" ]] || fail 'O gate gera seu próprio diretório.'
+        run_parent="$project/target/f042a-external"
+        if [[ "$1" == contas-publicas ]]; then
+            run_parent="$project/target/f044a-external"
+        fi
+        mkdir -p "$run_parent"
+        run_dir=$(mktemp -d "$run_parent/run.XXXXXXXX")
         encerrar() {
             if [[ -d "$run_dir/active" ]]; then
                 bash "$project/HOMOLOGAR_POSTGRES_F041A.sh" stop "$run_dir"
@@ -189,5 +201,5 @@ PYDIAG
         rmdir -- "$state"
         printf '%s\n' 'Container exclusivo encerrado; storage tmpfs descartado. Nenhum volume removido.'
         ;;
-    *) fail 'Uso: bash HOMOLOGAR_POSTGRES_F041A.sh multiempresa|start|test|diagnose|stop' ;;
+    *) fail 'Uso: bash HOMOLOGAR_POSTGRES_F041A.sh multiempresa|contas-publicas|start|test|diagnose|stop' ;;
 esac

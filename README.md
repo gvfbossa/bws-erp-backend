@@ -82,6 +82,22 @@ comando acima. Consulte `RELATORIO_FASE_02_BLOCO_03A.md` e
 Os cenários finitos não provam ausência universal de deadlocks nem equivalem
 à homologação de produção.
 
+## Cadastro público e recuperação de senha
+
+O cadastro público de PF ou PJ cria um tenant pendente de ativação e seu
+primeiro ADMIN. O responsável informa CPF e telefone em ambas as modalidades,
+e o tenant recebe um endereço cadastral.
+Os endpoints e limites estão no [contrato da API](API_CONTRACT.md#fase-04--bloco-044a--cadastro-público-e-recuperação-de-senha).
+
+Para habilitar a emissão por SMTP, configure `BWSERP_SMTP_HOST`,
+`BWSERP_SMTP_PORTA` (padrão 587), `BWSERP_SMTP_REMETENTE` e
+`BWSERP_RECUPERACAO_URL_PUBLICA`. Configure `BWSERP_SMTP_USUARIO` e
+`BWSERP_SMTP_SENHA` em conjunto quando o servidor exigir autenticação.
+O SMTP exige STARTTLS e valida o certificado e o hostname do servidor.
+Host vazio desabilita a emissão. A URL pública é a URL completa da página
+que consumirá o fragmento `#token=…`, sem query ou fragmento configurado.
+Use HTTPS. HTTP é aceito somente para loopback.
+
 ## Organização e persistência
 
 | Contexto funcional lógico | Responsabilidade |

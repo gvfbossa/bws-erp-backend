@@ -220,19 +220,19 @@ class PostgresBackupRecoveryIT extends PostgresIntegrationTestSupport {
         assertThat(jdbc.queryForObject("select sum(delta_quantidade) from mov_estoque where lote_id in "
                 + "(select id from lote where produto_id=?)", Long.class, expected.productId())).isEqualTo(8L);
         assertThat(jdbc.queryForObject("select count(*) from pg_constraint where connamespace='public'::regnamespace "
-                + "and contype='f'", Long.class)).isEqualTo(52L);
+                + "and contype='f'", Long.class)).isEqualTo(55L);
         assertThat(jdbc.queryForObject("select count(*) from pg_indexes where schemaname='public' "
                 + "and indexname like 'ix_%'", Long.class)).isEqualTo(39L);
         assertThat(jdbc.queryForObject("select count(*) from pg_constraint where connamespace='public'::regnamespace "
-                + "and contype='p' and conrelid <> 'flyway_schema_history'::regclass", Long.class)).isEqualTo(12L);
+                + "and contype='p' and conrelid <> 'flyway_schema_history'::regclass", Long.class)).isEqualTo(13L);
         assertThat(jdbc.queryForObject("select count(*) from pg_constraint where connamespace='public'::regnamespace "
                 + "and contype='u' and conrelid in (select oid from pg_class where relname in "
                 + "('usuario','cliente','produto','lote','venda','item_venda','pagamento','mov_estoque'))",
-                Long.class)).isEqualTo(14L);
+                Long.class)).isEqualTo(15L);
         assertThat(jdbc.queryForObject("select count(*) from pg_constraint where connamespace='public'::regnamespace "
                 + "and contype='c' and conrelid in (select oid from pg_class where relname in "
                 + "('usuario','cliente','produto','lote','venda','item_venda','pagamento','mov_estoque'))",
-                Long.class)).isEqualTo(37L);
+                Long.class)).isEqualTo(38L);
         var admin = context.getBean(UsuarioRepository.class).findByEmail(expected.adminEmail()).orElseThrow();
         assertThat(admin.getId()).isEqualTo(expected.adminId());
         assertThat(admin.getSenhaHash().equals(expected.adminHash())).withFailMessage(
@@ -324,7 +324,8 @@ class PostgresBackupRecoveryIT extends PostgresIntegrationTestSupport {
     private Map<String, String> dataDigests(JdbcTemplate jdbc) {
         var digests = new LinkedHashMap<String, String>();
         for (String table : List.of("empresa", "usuario", "cliente", "produto", "lote", "venda", "item_venda", "pagamento",
-                "mov_estoque", "sessao", "refresh_token", "operacao_comercial", "flyway_schema_history")) {
+                "mov_estoque", "sessao", "refresh_token", "operacao_comercial", "recuperacao_senha",
+                "flyway_schema_history")) {
             String order = table.equals("flyway_schema_history") ? "installed_rank" : "id";
             digests.put(table, jdbc.queryForObject("select md5(coalesce(jsonb_agg(to_jsonb(t) order by "
                     + order + ")::text,'')) from " + table + " t", String.class));

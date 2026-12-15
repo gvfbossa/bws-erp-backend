@@ -1,5 +1,42 @@
 # BWS ERP — relatório incremental da Fase 1
 
+## Fase 04 — Bloco 04.4A — cadastro público e recuperação de senha
+
+O complemento cadastral V6 inclui CPF e telefone do responsável, endereço
+único e dados empresariais condicionais. PF e PJ criam o mesmo tipo de
+tenant pendente com o primeiro ADMIN. CPF e CNPJ normalizados são únicos no
+PostgreSQL. A validação inclui o CNPJ alfanumérico conforme a Receita Federal.
+Os novos campos são nulos no legado, e usuários secundários continuam
+dispensados de CPF e telefone. O plano único aprovado de R$ 9,90 mensais
+foi documentado. Cobrança e ativação continuam reservadas à integração futura.
+
+A V6 preserva V1–V5. Foram aprovados 98 testes direcionados offline sob
+E05A-DEV-01, incluindo o OpenAPI, sem falhas, erros ou ignorados.
+Em 15/12/2026, a homologação externa em PostgreSQL 17.12 aprovou
+**38 testes de integração em cinco suítes**, com zero falhas, erros e
+testes ignorados. A execução `run.vxZcJB3V` cobriu cadastro PF e PJ,
+concorrência cadastral, recuperação de senha, sessões, isolamento
+multiempresa, bootstrap e migrações até a V6.
+[Relatório 04.4A](RELATORIO_FASE_04_BLOCO_04A.md#homologação-externa-postgresql--15122026).
+
+### Implementação inicial do bloco — V5
+
+Cadastro de empresa pendente de ativação e primeiro ADMIN em uma transação,
+com BCrypt e unicidade global do email normalizado. A V5 aplica o novo estado
+somente ao cadastro público e cria o armazenamento do digest de recuperação,
+preservando V1–V4. A redefinição valida o token sob lock do titular e consome
+o token, troca a senha e revoga as sessões no mesmo commit.
+
+A solicitação pública mantém `202` genérico e usa processamento assíncrono
+local limitado, sem fila. SMTP com STARTTLS por configuração de ambiente, via
+Angus Mail 2.0.5 gerenciado pelo BOM e disponível em cache. Build e testes
+offline com isolamento de E05A-DEV-01. Os 415 testes isolados do build limpo
+passaram sem falhas, erros ou ignorados. A primeira tentativa de executar o
+gate PostgreSQL parou no Docker do sandbox, antes de iniciar o banco. Os
+ajustes posteriores nas expectativas de schema foram compilados na execução
+interrompida. O resultado externo consolidado consta no
+[relatório 04.4A](RELATORIO_FASE_04_BLOCO_04A.md).
+
 ## Fase 04 — Bloco 04.2A — SaaS multiempresa
 
 A autorização vigente define 04.2A como a implementação do backend multiempresa.

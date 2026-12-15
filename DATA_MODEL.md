@@ -231,3 +231,28 @@ de estoque tem vínculo único com o movimento original do mesmo operador e
 empresa. Os nomes do operador no momento do evento são gravados em venda,
 pagamento e movimento, inclusive para cancelamentos e estornos. Os novos
 campos nominais ficam nulos nos registros anteriores à V4.
+
+## Fase 04 — Bloco 04.4A — V5 de contas públicas
+
+`empresa.ativacao_pendente` começa como `false` no legado e é `true` no
+cadastro público, com `ativo = false`. O banco impede os dois indicadores
+verdadeiros ao mesmo tempo. A V5 mantém a chave única global do email.
+
+`recuperacao_senha` contém a referência composta à empresa e ao usuário,
+SHA-256 hexadecimal e instante de expiração. Há somente um registro por
+usuário e empresa, com digest globalmente único. A próxima emissão substitui
+o digest e a expiração. Uma redefinição bem-sucedida remove o registro.
+Tokens expirados são inutilizáveis e a próxima emissão sobrescreve o registro.
+
+## Fase 04 — Bloco 04.4A — V6 de cadastro PF e PJ
+
+`usuario.cpf` guarda 11 dígitos e `usuario.telefone` guarda 10 ou 11 dígitos
+nacionais, ambos como strings. `empresa` contém `razao_social`, `cnpj` e os
+campos do endereço cadastral único. CPF e CNPJ têm chaves únicas globais.
+O CNPJ canônico tem 14 caracteres em maiúsculas, com dígitos nas duas
+posições finais. CEP e UF também são armazenados como strings normalizadas.
+
+Os novos campos ficam nulos no legado, inclusive nos cadastros feitos com
+a V5. O modelo de usuário secundário continua sem exigência de dados do
+responsável. A condição PJ decorre da presença de razão social e CNPJ.
+As chaves do tenant permanecem independentes dos documentos cadastrais.

@@ -1,6 +1,7 @@
 package br.com.bossawebsolutions.bwserp.web.exception;
 
 import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoException;
+import br.com.bossawebsolutions.bwserp.application.exception.LimiteContaPublicaException;
 import br.com.bossawebsolutions.bwserp.application.exception.LimiteLoginException;
 import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
 import jakarta.persistence.OptimisticLockException;
@@ -75,6 +76,11 @@ public class Erros {
     @ExceptionHandler(LimiteLoginException.class)
     ResponseEntity<ProblemDetail> limiteLogin(LimiteLoginException e) {
         return ResponseEntity.status(429).body(problema(429, "LIMITE_LOGIN", e.getMessage()));
+    }
+
+    @ExceptionHandler(LimiteContaPublicaException.class)
+    ResponseEntity<ProblemDetail> limiteContaPublica(LimiteContaPublicaException e) {
+        return ResponseEntity.status(429).body(problema(429, "LIMITE_CONTA_PUBLICA", e.getMessage()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

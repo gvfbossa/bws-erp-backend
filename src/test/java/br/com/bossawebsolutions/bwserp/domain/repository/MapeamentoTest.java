@@ -9,6 +9,7 @@ import br.com.bossawebsolutions.bwserp.domain.entity.Lote;
 import br.com.bossawebsolutions.bwserp.domain.entity.MovEstoque;
 import br.com.bossawebsolutions.bwserp.domain.entity.Pagamento;
 import br.com.bossawebsolutions.bwserp.domain.entity.Produto;
+import br.com.bossawebsolutions.bwserp.domain.entity.RecuperacaoSenha;
 import br.com.bossawebsolutions.bwserp.domain.entity.RefreshToken;
 import br.com.bossawebsolutions.bwserp.domain.entity.Registro;
 import br.com.bossawebsolutions.bwserp.domain.entity.Sessao;
@@ -39,13 +40,15 @@ class MapeamentoTest {
                 .addAnnotatedClass(Produto.class).addAnnotatedClass(Cliente.class).addAnnotatedClass(Lote.class)
                 .addAnnotatedClass(MovEstoque.class).addAnnotatedClass(Venda.class).addAnnotatedClass(ItemVenda.class)
                 .addAnnotatedClass(Pagamento.class).addAnnotatedClass(Sessao.class)
-                .addAnnotatedClass(RefreshToken.class).buildMetadata().buildSessionFactory()) {
+                .addAnnotatedClass(RefreshToken.class).addAnnotatedClass(RecuperacaoSenha.class)
+                .buildMetadata().buildSessionFactory()) {
             try (var em = sf.createEntityManager()) {
                 assertThat(sf.getMetamodel().entity(Cliente.class).getVersion(long.class).getName())
                         .isEqualTo("version");
                 // Proxies gerados pelo Hibernate devem ler o identificador sem SQL.
                 for (var entidade : new Class<?>[] { Empresa.class, Usuario.class, Produto.class, Cliente.class, Lote.class,
-                        MovEstoque.class, Venda.class, ItemVenda.class, Pagamento.class, Sessao.class, RefreshToken.class }) {
+                        MovEstoque.class, Venda.class, ItemVenda.class, Pagamento.class, Sessao.class, RefreshToken.class,
+                        RecuperacaoSenha.class }) {
                     var id = UUID.randomUUID();
                     var proxy = (Registro) em.getReference(entidade, id);
                     assertThat(Hibernate.isInitialized(proxy)).isFalse();
@@ -57,7 +60,8 @@ class MapeamentoTest {
                             assertThat(atributo.getJavaMember()).isInstanceOf(Field.class));
                 }
                 for (var repo : new Class<?>[] { UsuarioRepository.class, ProdutoRepository.class, LoteRepository.class,
-                        VendaRepository.class, PagamentoRepository.class, SessaoRepository.class, RefreshTokenRepository.class }) {
+                        VendaRepository.class, PagamentoRepository.class, SessaoRepository.class,
+                        RefreshTokenRepository.class, RecuperacaoSenhaRepository.class }) {
                     for (var method : repo.getMethods()) {
                         var q = method.getAnnotation(Query.class);
                         if (q == null) {

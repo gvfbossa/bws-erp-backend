@@ -19,6 +19,8 @@ public interface UsuarioRepository extends JpaRepository<Usuario, UUID>, JpaSpec
 
     boolean existsByEmail(String email);
 
+    boolean existsByCpf(String cpf);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from Usuario u where u.email = :email")
     Optional<Usuario> bloquearPorEmail(String email);

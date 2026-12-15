@@ -176,7 +176,7 @@ class PostgresExplainIndexIT extends PostgresIntegrationTestSupport {
                 foreignKeys++;
             }
         }
-        assertThat(foreignKeys).isEqualTo(46);
+        assertThat(foreignKeys).isEqualTo(55);
         evidence.append("volume=").append(volume).append(" matching operador/período=");
         try (ResultSet result = statement.executeQuery("select count(*) from venda where " + filter)) {
             result.next();

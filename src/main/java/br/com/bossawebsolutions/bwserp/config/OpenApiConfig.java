@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.config;
 
+import br.com.bossawebsolutions.bwserp.web.controller.ContaPublicaController;
 import io.swagger.v3.oas.annotations.OpenAPIDefinition;
 import io.swagger.v3.oas.annotations.enums.SecuritySchemeIn;
 import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
@@ -7,15 +8,19 @@ import io.swagger.v3.oas.annotations.info.Info;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import io.swagger.v3.oas.models.Operation;
+import io.swagger.v3.oas.models.SpecVersion;
 import io.swagger.v3.oas.models.headers.Header;
+import io.swagger.v3.oas.models.media.BooleanSchema;
 import io.swagger.v3.oas.models.media.Content;
 import io.swagger.v3.oas.models.media.IntegerSchema;
 import io.swagger.v3.oas.models.media.MediaType;
 import io.swagger.v3.oas.models.media.ObjectSchema;
+import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.parameters.Parameter;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import java.util.List;
+import java.util.Set;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -32,14 +37,44 @@ import org.springframework.context.annotation.Configuration;
         paramName = "X-CSRF-TOKEN", description = "Obtido em GET /api/v1/auth/csrf, vinculado ao cookie. Substituir pelo header de login/refresh.")
 public class OpenApiConfig {
 
+    private static final Set<String> CONTA_PUBLICA = Set.of(ContaPublicaController.CADASTRO,
+            ContaPublicaController.SOLICITACAO, ContaPublicaController.REDEFINICAO);
+
     @Bean
     OpenApiCustomizer contratos() {
-        return api -> api.getPaths().forEach((path, item) -> item.readOperations()
-                .forEach(op -> documentarOperacao(path, op)));
+        return api -> {
+            api.getPaths().forEach((path, item) -> item.readOperations().forEach(op -> documentarOperacao(path, op)));
+            if (api.getSpecVersion() == SpecVersion.V31 && api.getComponents() != null
+                    && api.getComponents().getSchemas() != null) {
+                var cadastro = api.getComponents().getSchemas().get("CadastroEmpresaPublico");
+                if (cadastro != null) {
+                    documentarCamposEmpresariais(cadastro);
+                }
+            }
+        };
+    }
+
+    private void documentarCamposEmpresariais(Schema<?> cadastro) {
+        var indicador = new BooleanSchema();
+        indicador.setConst(true);
+        cadastro.setIf(new ObjectSchema().addRequiredItem("cadastrarComoEmpresa")
+                .addProperty("cadastrarComoEmpresa", indicador));
+        cadastro.setThen(new ObjectSchema().addRequiredItem("razaoSocial").addRequiredItem("cnpj")
+                .addProperty("razaoSocial", new StringSchema().minLength(1))
+                .addProperty("cnpj", new StringSchema().minLength(14)));
+        var nulo = new Schema<>().types(Set.of("null"));
+        cadastro.setElse(new ObjectSchema().addProperty("razaoSocial", nulo).addProperty("cnpj", nulo));
     }
 
     private void documentarOperacao(String path, Operation op) {
-        if (path.startsWith("/api/v1/auth/") && !path.endsWith("/me")) {
+        boolean publica = CONTA_PUBLICA.contains(path);
+        boolean fluxoCookie = path.startsWith("/api/v1/auth/") && !path.endsWith("/me") && !publica;
+        if (publica) {
+            op.setSecurity(List.of());
+            op.setDescription(op.getDescription() + " Omitir Authorization e cookies.");
+            op.getResponses().addApiResponse("429", respostaErro("Limite de solicitações por origem excedido."));
+        }
+        if (fluxoCookie) {
             boolean bootstrap = path.endsWith("/csrf");
             boolean login = path.endsWith("/login");
             var requirement = new io.swagger.v3.oas.models.security.SecurityRequirement().addList("csrfHeader");
@@ -65,6 +100,14 @@ public class OpenApiConfig {
                 op.getResponses().addApiResponse(status, resposta);
             }
         }
+        if (path.equals(ContaPublicaController.CADASTRO)) {
+            op.getResponses().addApiResponse("409", respostaErro(
+                    "Email ou documento já cadastrado globalmente (EMAIL_DUPLICADO ou DOCUMENTO_DUPLICADO)."));
+        }
+        if (path.equals(ContaPublicaController.REDEFINICAO)) {
+            op.getResponses().addApiResponse("400",
+                    respostaErro("Dados inválidos ou token inválido/expirado (TOKEN_RECUPERACAO_INVALIDO)."));
+        }
         op.getResponses().get("401").addHeaderObject("WWW-Authenticate", new Header()
                 .description("Desafio de autenticação Bearer.").schema(new StringSchema()));
         op.getResponses().addApiResponse("405", respostaErro("Método não permitido.").addHeaderObject("Allow",
@@ -85,7 +128,7 @@ public class OpenApiConfig {
         if (path.startsWith("/api/v1/auth/")) {
             op.getResponses().values().forEach(response -> response.addHeaderObject("Cache-Control",
                     new Header().description("no-store").schema(new StringSchema())));
-            if (!path.endsWith("/me")) {
+            if (fluxoCookie) {
                 op.getResponses().values().forEach(response -> response.addHeaderObject("Set-Cookie",
                         new Header().description("Cookies HttpOnly de sessão/antiforgery quando emitidos ou removidos.")
                                 .schema(new StringSchema())));

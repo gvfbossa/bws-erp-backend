@@ -39,6 +39,8 @@ logging:
     org.hibernate.orm.jdbc.warn: "OFF"
     # O driver pode registrar URL/propriedades e mensagens brutas fora do ORM.
     org.postgresql: "OFF"
+    org.eclipse.angus.mail: "OFF"
+    jakarta.mail: "OFF"
 management:
   endpoints:
     web:
@@ -60,3 +62,11 @@ bwserp:
     senha: ${BWSERP_ADMIN_SENHA:}
   # Seguro por padrão; false é aceito apenas com allowlist HTTP de loopback.
   auth-cookie-secure: ${BWSERP_AUTH_COOKIE_SECURE:true}
+  smtp:
+    host: ${BWSERP_SMTP_HOST:}
+    porta: ${BWSERP_SMTP_PORTA:587}
+    usuario: ${BWSERP_SMTP_USUARIO:}
+    senha: ${BWSERP_SMTP_SENHA:}
+    remetente: ${BWSERP_SMTP_REMETENTE:}
+  recuperacao:
+    url-publica: ${BWSERP_RECUPERACAO_URL_PUBLICA:}
