@@ -15,6 +15,9 @@ public interface SessaoRepository extends JpaRepository<Sessao, UUID> {
     @Query("select s.usuarioId from Sessao s where s.id = :id")
     Optional<UUID> usuarioDaSessao(UUID id);
 
+    @Query("select s.id from Sessao s where s.digestContratacao = :digest")
+    Optional<UUID> fluxoDaContratacao(String digest);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from Sessao s where s.id = :id and s.empresaId = :empresaId and s.usuarioId = :usuarioId")
     Optional<Sessao> bloquear(UUID id, UUID empresaId, UUID usuarioId);

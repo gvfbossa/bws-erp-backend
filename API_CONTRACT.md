@@ -377,3 +377,74 @@ A composição reconhece letras maiúsculas e minúsculas, dígitos decimais e
 pontuação ou símbolos Unicode. Espaços não contam como caractere especial.
 O backend mantém o limite técnico de 72 bytes UTF-8 antes de aplicar BCrypt.
 O login continua aceitando as senhas existentes dentro dos limites técnicos.
+
+## Fase 05 — Bloco 08B — Contratação integrada
+
+O cadastro PF/PJ continua em `POST /auth/cadastro` com `201` vazio. Na mesma
+jornada, use as credenciais já informadas para pedir acesso à contratação.
+Se a resposta do cadastro se perder ou a conta já existir com cobertura
+bloqueada, a retomada começa pela mesma prova de credenciais. O servidor
+resolve empresa, ADMIN, Customer, plano e tentativa.
+
+| Rota relativa a `/api/v1` | Entrada | Sucesso |
+| --- | --- | --- |
+| `POST /assinatura/contratacao/acesso` | JSON `{email,senha}`, `Origin` e antiforgery de `GET /auth/csrf`. ADMIN ativo de empresa pendente de ativação ou bloqueada comercialmente. | `200 {fluxo,usuarioId,expiraEm,csrfToken}` e cookies restritos. Uma nova emissão substitui a credencial anterior deste navegador. |
+| `POST /assinatura/contratacao/checkout` | Sem corpo. Cookie restrito, `X-Contratacao-Fluxo`, `Origin` e `X-CSRF-TOKEN` da contratação. | `200 {clientSecret,expiraEm}` para uma sessão Elements aberta e válida. `202` vazio enquanto a tentativa ou a confirmação está em resolução. |
+| `GET /assinatura/contratacao` | Cookie restrito e `X-Contratacao-Fluxo`. | `200 {estado,acoesPermitidas}`. Consulta local sem efeitos comerciais. |
+| `POST /assinatura/contratacao/sessao` | Sem corpo. Cookie restrito, `X-Contratacao-Fluxo`, `Origin` e `X-CSRF-TOKEN` da contratação. | `202` vazio enquanto a empresa está inelegível. `200` no formato de `/auth/login` quando elegível, com consumo da credencial, remoção dos cookies restritos e novos cookies normais e header `X-CSRF-TOKEN`. |
+
+`fluxo` é um UUID enviado no header das três rotas após o acesso. Mantenha
+`usuarioId` para conferir a identidade em `GET /auth/me` com o Bearer da
+sessão normal antes do dashboard. Use `credentials: include` na jornada,
+omita Authorization e use a mesma origem para frontend e API. POST exige
+`Origin` exato da allowlist. Quando o navegador envia `Sec-Fetch-Site`,
+somente `same-origin` é aceito nessas mutações. `csrfToken` do acesso
+acompanha o cookie antiforgery da contratação, em contexto distinto do
+antiforgery de login e refresh.
+
+Os cookies `__Host-bwserp-contratacao` e `__Host-bwserp-csrf-contratacao`
+são HttpOnly, Secure, SameSite=Strict e Path=/, sem Domain. A exceção de
+loopback segue `BWSERP_AUTH_COOKIE_SECURE` e usa os nomes sem `__Host-`.
+A credencial é opaca e tem validade máxima de 30 minutos. A troca atômica
+revalida perfil, atividade, tenant e elegibilidade. Logout, redefinição de
+senha e revogação do acesso invalidam a continuação conforme o vínculo
+vigente. Use `GET /auth/csrf` para o antiforgery normal nas rotas de
+logout e refresh.
+
+| Estado | Ações e comportamento |
+| --- | --- |
+| `DISPONIVEL` | `INICIAR_CHECKOUT`. Criar a próxima tentativa quando a anterior estiver resolvida. |
+| `CHECKOUT_ABERTO` | `RETOMAR_CHECKOUT`. Repetir o POST recupera a sessão existente. Stripe.js informa recusa ou ação adicional ao navegador. Após recusa, corrija o cartão na sessão aberta. |
+| `CHECKOUT_HOSPEDADO` | `RETOMAR_CHECKOUT_HOSPEDADO`. Obter Bearer de cobrança pela rota legada `/assinatura/acesso` e usar `POST /assinatura/checkout` para recuperar a URL original. |
+| `PROCESSANDO` | `RECUPERAR_CHECKOUT` quando a tentativa está incerta ou aguarda confirmação de expiração. `USAR_PORTAL` quando há assinatura vinculada e o Portal do fluxo legado está disponível. Consulte o estado antes de tentar outra contratação. |
+| `APROVADA` | `CONCLUIR_ACESSO`. A confirmação de cobertura depende do ERP. A conclusão da Checkout Session vincula a assinatura e ainda pode deixar a cobertura pendente. |
+| `INDISPONIVEL` | Lista de ações vazia. A modalidade, o ambiente ou a configuração impedem a operação naquele momento. |
+
+Os `202` anunciam `Retry-After: 2`. O frontend deve limitar cada ciclo de
+consulta a 60 segundos, com intervalo de pelo menos 2 segundos, e permitir
+retomada explícita. Após perda da resposta da troca, tente obter a sessão
+pelos cookies normais com `GET /auth/csrf` e `POST /auth/refresh`.
+Confira `/auth/me` antes de navegar. Se faltarem cookies válidos, peça as
+credenciais novamente. Para conta já elegível, use o login normal.
+
+As respostas usam `Cache-Control: no-store`. Erros da API usam
+`ProblemDetail`. Credenciais de acesso inválidas ou condição de conta
+incompatível retornam o mesmo `401 CREDENCIAIS_INVALIDAS`. Cookie restrito
+ausente, expirado, consumido ou fluxo divergente retornam
+`401 NAO_AUTENTICADO` após as validações de requisição aplicáveis.
+Origem ou antiforgery rejeitado retorna `403`. Header de fluxo exigido
+ausente ou malformado retorna `400`. O limite por origem é compartilhado
+com o login e o acesso de cobrança, com `429 LIMITE_LOGIN`.
+O checkout Elements devolve `409 CHECKOUT_HOSPEDADO_EM_ANDAMENTO` enquanto
+houver tentativa hospedada. A rota de checkout legado devolve
+`409 CHECKOUT_ELEMENTS_EM_ANDAMENTO` na situação inversa. As demais
+incompatibilidades usam `409 CHECKOUT_INCOMPATIVEL` e a indisponibilidade de
+integração usa `503 STRIPE_INDISPONIVEL`.
+
+`BWSERP_STRIPE_URL_ELEMENTS` define o retorno HTTPS fixo para a jornada
+incorporada. Com o valor ausente, Elements fica indisponível. A sessão
+segue o Price recorrente fixado no backend e a tentativa mantém seu modo
+durante a recuperação. Mantenha `clientSecret`, senhas, dados do cartão e
+tokens fora de URLs do ERP, logs, telemetria e armazenamento legível pelo
+JavaScript. A compatibilidade efetiva de Elements com recorrência, 3DS,
+recusas e controles pré-captura aguarda homologação externa.

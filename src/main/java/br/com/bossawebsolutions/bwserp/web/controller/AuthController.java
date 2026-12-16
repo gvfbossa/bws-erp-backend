@@ -1,6 +1,5 @@
 package br.com.bossawebsolutions.bwserp.web.controller;
 
-import br.com.bossawebsolutions.bwserp.application.dto.SessaoEmitida;
 import br.com.bossawebsolutions.bwserp.application.dto.UsuariosDto;
 import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoException;
 import br.com.bossawebsolutions.bwserp.application.security.AuthCookieFilter;
@@ -49,13 +48,15 @@ public class AuthController {
     public UsuariosDto.Token login(@Valid @RequestBody UsuariosDto.Login d, HttpServletRequest request,
             HttpServletResponse response) {
         limiter.verificar(request.getRemoteAddr());
-        return entregar(auth.login(d), response);
+        var sessao = auth.login(d);
+        fecharContratacao(request, response);
+        return cookies.entregarSessao(sessao, response);
     }
 
     @PostMapping("/refresh")
     public UsuariosDto.Token refresh(HttpServletRequest request, HttpServletResponse response) {
         try {
-            return entregar(auth.refresh(cookies.refresh(request)), response);
+            return cookies.entregarSessao(auth.refresh(cookies.refresh(request)), response);
         } catch (AutenticacaoException e) {
             cookies.limpar(response);
             throw e;
@@ -65,6 +66,7 @@ public class AuthController {
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void logout(HttpServletRequest request, HttpServletResponse response) {
+        fecharContratacao(request, response);
         auth.logout(cookies.refresh(request));
         cookies.limpar(response);
     }
@@ -72,6 +74,7 @@ public class AuthController {
     @PostMapping("/logout-all")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void logoutAll(HttpServletRequest request, HttpServletResponse response) {
+        fecharContratacao(request, response);
         try {
             auth.logoutAll(cookies.refresh(request));
         } finally {
@@ -84,9 +87,11 @@ public class AuthController {
         return usuarios.me(op);
     }
 
-    private UsuariosDto.Token entregar(SessaoEmitida sessao, HttpServletResponse response) {
-        cookies.definirRefresh(response, sessao.refreshToken());
-        response.setHeader("X-CSRF-TOKEN", cookies.emitirCsrf(response, sessao.refreshToken()));
-        return sessao.token();
+    private void fecharContratacao(HttpServletRequest request, HttpServletResponse response) {
+        String token = cookies.contratacao(request);
+        if (token != null) {
+            auth.revogarContratacao(token);
+            cookies.limparContratacao(response);
+        }
     }
 }

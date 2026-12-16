@@ -1,7 +1,10 @@
 package br.com.bossawebsolutions.bwserp.application.security;
 
+import br.com.bossawebsolutions.bwserp.application.dto.SessaoEmitida;
+import br.com.bossawebsolutions.bwserp.application.dto.UsuariosDto;
 import br.com.bossawebsolutions.bwserp.application.service.AuthService;
 import br.com.bossawebsolutions.bwserp.web.controller.AssinaturaController;
+import br.com.bossawebsolutions.bwserp.web.controller.ContratacaoController;
 import br.com.bossawebsolutions.bwserp.web.controller.StripeWebhookController;
 import br.com.bossawebsolutions.bwserp.web.exception.ErrosSeguranca;
 import jakarta.servlet.FilterChain;
@@ -32,14 +35,21 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** Antiforgery stateless assinado e vinculado ao refresh; nenhum token em logs. */
+/** Antiforgery stateless assinado, vinculado ao refresh ou à contratação. */
 @Component
 public class AuthCookieFilter extends OncePerRequestFilter {
 
     private static final List<RequestMatcher> COOKIE_ROUTES = List.of(
-            "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/auth/logout-all")
+            "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/auth/logout-all",
+            ContratacaoController.ACESSO)
             .stream().<RequestMatcher>map(path -> PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, path))
             .toList();
+    private static final List<RequestMatcher> MUTACOES_CONTRATACAO = List.of(
+            ContratacaoController.CHECKOUT, ContratacaoController.SESSAO)
+            .stream().<RequestMatcher>map(path -> PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, path))
+            .toList();
+    private static final RequestMatcher ACESSO_CONTRATACAO = PathPatternRequestMatcher.withDefaults()
+            .matcher(HttpMethod.POST, ContratacaoController.ACESSO);
     private static final RequestMatcher AUTH_ROUTES = PathPatternRequestMatcher.withDefaults()
             .matcher("/api/v1/auth/**");
     private static final List<RequestMatcher> ROTAS_RESTRITAS = List.of(
@@ -78,8 +88,12 @@ public class AuthCookieFilter extends OncePerRequestFilter {
         }
         boolean bootstrap = BOOTSTRAP.matches(request);
         boolean mutation = COOKIE_ROUTES.stream().anyMatch(matcher -> matcher.matches(request));
-        if ((bootstrap || mutation) && (!origemPermitida(request, bootstrap)
-                || (mutation && !csrfValido(request)))) {
+        boolean contratacao = MUTACOES_CONTRATACAO.stream().anyMatch(matcher -> matcher.matches(request));
+        String tokenContratacao = contratacao ? contratacao(request) : null;
+        if (((bootstrap || mutation || contratacao) && !origemPermitida(request, bootstrap))
+                || ((contratacao || ACESSO_CONTRATACAO.matches(request)) && !mesmaOrigem(request))
+                || (mutation && !csrfValido(request, csrfName(), refresh(request), false))
+                || (tokenContratacao != null && !csrfValido(request, csrfContratacaoName(), tokenContratacao, true))) {
             erros.handle(request, response, new AccessDeniedException("Operação não permitida."));
             return;
         }
@@ -90,22 +104,46 @@ public class AuthCookieFilter extends OncePerRequestFilter {
         return cookie(request, refreshName());
     }
 
+    public String contratacao(HttpServletRequest request) {
+        return cookie(request, contratacaoName());
+    }
+
     public void definirRefresh(HttpServletResponse response, String refresh) {
         response.addHeader(HttpHeaders.SET_COOKIE, criarCookie(refreshName(), refresh).build().toString());
     }
 
     public String emitirCsrf(HttpServletResponse response, String refresh) {
+        return emitirCsrf(response, csrfName(), refresh, false);
+    }
+
+    public UsuariosDto.Token entregarSessao(SessaoEmitida sessao, HttpServletResponse response) {
+        definirRefresh(response, sessao.refreshToken());
+        response.setHeader("X-CSRF-TOKEN", emitirCsrf(response, sessao.refreshToken()));
+        return sessao.token();
+    }
+
+    public String definirContratacao(HttpServletResponse response, String token) {
+        response.addHeader(HttpHeaders.SET_COOKIE, criarCookie(contratacaoName(), token).build().toString());
+        return emitirCsrf(response, csrfContratacaoName(), token, true);
+    }
+
+    private String emitirCsrf(HttpServletResponse response, String nome, String credencial, boolean contratacao) {
         byte[] nonce = new byte[32];
         random.nextBytes(nonce);
-        String payload = (clock.instant().getEpochSecond() + 86400) + "." + base64(nonce);
-        String token = payload + "." + assinar(payload, refresh);
-        response.addHeader(HttpHeaders.SET_COOKIE, criarCookie(csrfName(), token).build().toString());
+        String payload = (clock.instant().getEpochSecond() + prazoCsrf(contratacao)) + "." + base64(nonce);
+        String token = payload + "." + assinar(payload, credencial, contratacao);
+        response.addHeader(HttpHeaders.SET_COOKIE, criarCookie(nome, token).build().toString());
         return token;
     }
 
     public void limpar(HttpServletResponse response) {
         response.addHeader(HttpHeaders.SET_COOKIE, criarCookie(refreshName(), "").maxAge(0).build().toString());
         response.addHeader(HttpHeaders.SET_COOKIE, criarCookie(csrfName(), "").maxAge(0).build().toString());
+    }
+
+    public void limparContratacao(HttpServletResponse response) {
+        response.addHeader(HttpHeaders.SET_COOKIE, criarCookie(contratacaoName(), "").maxAge(0).build().toString());
+        response.addHeader(HttpHeaders.SET_COOKIE, criarCookie(csrfContratacaoName(), "").maxAge(0).build().toString());
     }
 
     private ResponseCookie.ResponseCookieBuilder criarCookie(String nome, String valor) {
@@ -120,6 +158,14 @@ public class AuthCookieFilter extends OncePerRequestFilter {
         return secure ? "__Host-bwserp-csrf" : "bwserp-csrf";
     }
 
+    private String contratacaoName() {
+        return secure ? "__Host-bwserp-contratacao" : "bwserp-contratacao";
+    }
+
+    private String csrfContratacaoName() {
+        return secure ? "__Host-bwserp-csrf-contratacao" : "bwserp-csrf-contratacao";
+    }
+
     private String cookie(HttpServletRequest request, String nome) {
         Cookie[] cookies = request.getCookies();
         if (cookies == null) {
@@ -130,9 +176,9 @@ public class AuthCookieFilter extends OncePerRequestFilter {
         return encontrados.size() == 1 ? encontrados.getFirst().getValue() : null;
     }
 
-    private boolean csrfValido(HttpServletRequest request) {
+    private boolean csrfValido(HttpServletRequest request, String nome, String credencial, boolean contratacao) {
         String token = request.getHeader("X-CSRF-TOKEN");
-        String cookie = cookie(request, csrfName());
+        String cookie = cookie(request, nome);
         if (token == null || cookie == null || token.length() > 160 || !igual(token, cookie)) {
             return false;
         }
@@ -143,19 +189,20 @@ public class AuthCookieFilter extends OncePerRequestFilter {
         try {
             long exp = Long.parseLong(partes[0]);
             long agora = clock.instant().getEpochSecond();
-            return exp > agora && exp <= agora + 86400
-                    && igual(partes[2], assinar(partes[0] + "." + partes[1], refresh(request)));
+            return exp > agora && exp <= agora + prazoCsrf(contratacao)
+                    && igual(partes[2], assinar(partes[0] + "." + partes[1], credencial, contratacao));
         } catch (NumberFormatException e) {
             return false;
         }
     }
 
-    private String assinar(String payload, String refresh) {
-        String contexto = refresh == null ? "pre-login" : AuthService.digest(refresh);
+    private String assinar(String payload, String credencial, boolean contratacao) {
+        String contexto = credencial == null ? "pre-login" : AuthService.digest(credencial);
+        String finalidade = contratacao ? "bwserp-csrf-contratacao-v1" : "bwserp-csrf-v1";
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(key);
-            return base64(mac.doFinal(("bwserp-csrf-v1\n" + payload + "\n" + contexto)
+            return base64(mac.doFinal((finalidade + "\n" + payload + "\n" + contexto)
                     .getBytes(StandardCharsets.US_ASCII)));
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException("Proteção de requisição indisponível.");
@@ -174,6 +221,15 @@ public class AuthCookieFilter extends OncePerRequestFilter {
             }
         }
         return origin != null && origins.contains(origin);
+    }
+
+    private static boolean mesmaOrigem(HttpServletRequest request) {
+        String origemFetch = request.getHeader("Sec-Fetch-Site");
+        return origemFetch == null || "same-origin".equals(origemFetch);
+    }
+
+    private static long prazoCsrf(boolean contratacao) {
+        return contratacao ? 1800 : 86400;
     }
 
     private boolean loopback(String origin) {

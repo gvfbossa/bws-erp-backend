@@ -1186,3 +1186,27 @@ payload e tratamento de rejeições terminais, permanece obrigatória antes
 do lançamento. Os demais gates pré-comerciais, incluindo SEC-PRE-01–05 do
 Bloco 04.5A, também permanecem obrigatórios.
 [Pendências de segurança pré-lançamento](RELATORIO_FASE_04_BLOCO_05A.md#2272-backlog-obrigatório-de-segurança-pré-lançamento).
+
+## Fase 05 — Bloco 08B — Backend da contratação integrada
+
+O checkout hospedado e o Elements compartilham reserva, idempotência,
+Customer e reconciliação. A V10 fixa o modo da tentativa e atribui
+`HOSPEDADO` ao legado. O retorno HTTPS de Elements usa a configuração
+`BWSERP_STRIPE_URL_ELEMENTS`. Valores ausentes mantêm esse modo indisponível.
+
+A credencial de contratação reaproveita a tabela `sessao` para herdar as
+revogações de senha, perfil, atividade e saída. Um digest distingue a
+finalidade, impede seu uso como Bearer e associa o cookie ao fluxo, usuário
+e empresa. O consumo sob lock e a emissão normal de sessão ocorrem na
+mesma transação. A primeira cobertura pode avançar a geração da assinatura
+sem invalidar a troca final. Na recuperação após perda da resposta, o
+frontend pode usar o refresh normal e confirmar a identidade por `/auth/me`.
+O pagamento recusado e o desafio adicional são resultados do SDK para a
+interface. O ERP fornece a tentativa aberta, a resolução pendente e a
+confirmação de cobertura.
+
+O build limpo direcionado aprovou 330 testes isolados. A V10 foi exercitada
+em SQL no PostgreSQL 16.8 monousuário, com upgrade sintético da V9. O gate
+PostgreSQL 17 com Testcontainers parou na inicialização por falta de acesso
+ao Docker. A validação de recorrência em Elements segue pendente até a
+homologação externa. [Relatório do Bloco 08B](RELATORIO_FASE_05_BLOCO_08B.md)

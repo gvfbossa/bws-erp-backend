@@ -80,5 +80,6 @@ bwserp:
     url-sucesso: ${BWSERP_STRIPE_URL_SUCESSO:}
     url-cancelamento: ${BWSERP_STRIPE_URL_CANCELAMENTO:}
     url-portal: ${BWSERP_STRIPE_URL_PORTAL:}
+    url-elements: ${BWSERP_STRIPE_URL_ELEMENTS:}
     timeout-conexao-ms: ${BWSERP_STRIPE_TIMEOUT_CONEXAO_MS:3000}
     timeout-leitura-ms: ${BWSERP_STRIPE_TIMEOUT_LEITURA_MS:5000}

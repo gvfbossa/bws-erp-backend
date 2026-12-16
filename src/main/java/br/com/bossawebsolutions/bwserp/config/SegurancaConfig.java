@@ -6,6 +6,7 @@ import br.com.bossawebsolutions.bwserp.application.security.Operador;
 import br.com.bossawebsolutions.bwserp.application.service.AuthService;
 import br.com.bossawebsolutions.bwserp.web.controller.AssinaturaController;
 import br.com.bossawebsolutions.bwserp.web.controller.CobrancaController;
+import br.com.bossawebsolutions.bwserp.web.controller.ContratacaoController;
 import br.com.bossawebsolutions.bwserp.web.controller.StripeWebhookController;
 import br.com.bossawebsolutions.bwserp.web.controller.ContaPublicaController;
 import br.com.bossawebsolutions.bwserp.web.exception.ErrosSeguranca;
@@ -119,6 +120,11 @@ public class SegurancaConfig {
         for (String route : List.of("csrf", "login", "refresh", "logout", "logout-all")) {
             source.registerCorsConfiguration("/api/v1/auth/" + route, authCors);
         }
+        var contratacaoCors = new CorsConfiguration(authCors);
+        contratacaoCors.addAllowedHeader(ContratacaoController.FLUXO);
+        contratacaoCors.addExposedHeader("Retry-After");
+        source.registerCorsConfiguration(ContratacaoController.ROTA, contratacaoCors);
+        source.registerCorsConfiguration(ContratacaoController.ROTA + "/*", contratacaoCors);
         source.registerCorsConfiguration("/**", cors);
         // Antiforgery assinado no filtro específico; demais módulos continuam Bearer.
         http.csrf(c -> c.disable())
@@ -132,8 +138,10 @@ public class SegurancaConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/refresh",
                                 "/api/v1/auth/logout", "/api/v1/auth/logout-all", ContaPublicaController.CADASTRO,
                                 ContaPublicaController.SOLICITACAO, ContaPublicaController.REDEFINICAO,
+                                ContratacaoController.ACESSO, ContratacaoController.CHECKOUT, ContratacaoController.SESSAO,
                                 AssinaturaController.ACESSO, StripeWebhookController.ROTA).permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf", "/actuator/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf", "/actuator/health",
+                                ContratacaoController.ROTA).permitAll()
                         .requestMatchers("/api/v1/plataforma/**").hasRole("SUPER_ADMIN")
                         .requestMatchers(HttpMethod.POST, CobrancaController.CHECKOUT, CobrancaController.PORTAL)
                                 .hasAnyRole("ADMIN", "COBRANCA")

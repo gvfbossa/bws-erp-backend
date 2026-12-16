@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.application.dto;
 
+import br.com.bossawebsolutions.bwserp.domain.enums.ModoCheckout;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -12,7 +13,17 @@ public final class StripeDados {
     }
 
     public record Sessao(String id, UUID tentativa, UUID empresa, String cliente, String assinatura,
-            String preco, String estado, String url, Instant expiraEm) {
+            String preco, String estado, String url, Instant expiraEm, ModoCheckout modo, String clientSecret) {
+
+        public Sessao(String id, UUID tentativa, UUID empresa, String cliente, String assinatura,
+                String preco, String estado, String url, Instant expiraEm) {
+            this(id, tentativa, empresa, cliente, assinatura, preco, estado, url, expiraEm, ModoCheckout.HOSPEDADO, null);
+        }
+
+        @Override
+        public String toString() {
+            return "StripeDados.Sessao[estado=" + estado + ", modo=" + modo + "]";
+        }
     }
 
     public record Assinatura(String id, UUID tentativa, UUID empresa, String cliente, String preco,

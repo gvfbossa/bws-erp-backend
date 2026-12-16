@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import br.com.bossawebsolutions.bwserp.application.dto.StripeDados;
 import br.com.bossawebsolutions.bwserp.application.exception.StripeIndisponivelException;
 import br.com.bossawebsolutions.bwserp.config.StripeConfig.Propriedades;
+import br.com.bossawebsolutions.bwserp.domain.enums.ModoCheckout;
 import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
 import com.stripe.StripeClient;
 import com.stripe.model.Customer;
@@ -26,6 +27,7 @@ import com.stripe.net.StripeResponseGetter;
 import com.stripe.param.InvoiceListParams;
 import com.stripe.param.InvoiceRetrieveParams;
 import com.stripe.param.checkout.SessionCreateParams;
+import com.stripe.param.checkout.SessionRetrieveParams;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -164,6 +166,50 @@ class ClienteStripeTest {
     }
 
     @Test
+    void criaCheckoutElementsEEntregaSegredoSomenteEmSessaoAbertaValida() throws Exception {
+        UUID tentativa = UUID.randomUUID();
+        UUID empresa = UUID.randomUUID();
+        Instant expira = Instant.parse("2026-12-17T10:00:00Z");
+        String corpo = """
+                {"id":"cs_test_sintetica","livemode":false,"mode":"subscription","ui_mode":"elements","status":"open",
+                 "currency":"brl","customer":"cus_teste","client_reference_id":"%s","expires_at":%d,
+                 "client_secret":"cs_test_sintetica_secret_sintetico",
+                 "metadata":{"bwserp_attempt":"%s","bwserp_tenant":"%s"},
+                 "line_items":{"has_more":false,"data":[{"quantity":1,"price":{"id":"price_teste",
+                   "currency":"brl","unit_amount":990,"billing_scheme":"per_unit",
+                   "recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}}]}}
+                """.formatted(tentativa, expira.getEpochSecond(), tentativa, empresa);
+        var sessoes = sdk.v1().checkout().sessions();
+        var sessao = new Session();
+        sessao.setLastResponse(resposta(corpo));
+        when(sessoes.create(any(SessionCreateParams.class), any(RequestOptions.class))).thenReturn(sessao);
+
+        var criada = stripe.criarSessao(tentativa, empresa, "cus_teste", "price_teste", "chave-sintetica", expira,
+                ModoCheckout.ELEMENTS);
+        assertThat(criada.clientSecret()).isEqualTo("cs_test_sintetica_secret_sintetico");
+        assertThat(criada.toString()).doesNotContain(criada.clientSecret());
+        assertThat(criada.url()).isNull();
+        assertThat(criada.modo()).isEqualTo(ModoCheckout.ELEMENTS);
+        var parametros = ArgumentCaptor.forClass(SessionCreateParams.class);
+        verify(sessoes).create(parametros.capture(), any(RequestOptions.class));
+        assertThat(parametros.getValue().toMap())
+                .containsEntry("ui_mode", "elements")
+                .containsEntry("mode", "subscription")
+                .containsEntry("allowed_payment_method_types", List.of("card"))
+                .containsEntry("return_url", "https://erp.example.invalid/contratacao")
+                .doesNotContainKeys("success_url", "cancel_url");
+
+        when(sessoes.retrieve(eq(criada.id()), any(SessionRetrieveParams.class)))
+                .thenReturn(sessao);
+        sessao.setLastResponse(resposta(corpo.replace("\"open\"", "\"complete\"")));
+        assertThat(stripe.consultarSessao(criada.id(), null).clientSecret()).isNull();
+        sessao.setLastResponse(resposta(corpo.replace("client_secret", "ausente")));
+        assertThatThrownBy(() -> stripe.consultarSessao(criada.id(), null)).isInstanceOf(StripeIndisponivelException.class);
+        sessao.setLastResponse(resposta(corpo.replace("cs_test_sintetica", "cs_test_outra")));
+        assertThatThrownBy(() -> stripe.consultarSessao(criada.id(), null)).isInstanceOf(StripeIndisponivelException.class);
+    }
+
+    @Test
     void exigeCobrancaEmCreditoVinculadaAFaturaEUsaPeriodoDaLinha() throws Exception {
         String fatura = """
                 {"id":"in_teste","status":"paid","livemode":false,"customer":"cus_teste",
@@ -214,7 +260,7 @@ class ClienteStripeTest {
     private static Propriedades propriedades(String chave) {
         return new Propriedades(true, "teste", chave, SEGREDO, "price_teste", "bpc_teste",
                 "https://erp.example.invalid/sucesso", "https://erp.example.invalid/cancelamento",
-                "https://erp.example.invalid/portal", 3000, 5000);
+                "https://erp.example.invalid/portal", "https://erp.example.invalid/contratacao", 3000, 5000);
     }
 
     private static String assinar(String corpo, long instante) throws Exception {

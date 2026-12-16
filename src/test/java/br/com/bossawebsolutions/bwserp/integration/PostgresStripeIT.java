@@ -9,25 +9,37 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import br.com.bossawebsolutions.bwserp.application.dto.AssinaturaDto;
+import br.com.bossawebsolutions.bwserp.application.dto.ContaPublicaDto;
+import br.com.bossawebsolutions.bwserp.application.dto.EstadoContratacao;
 import br.com.bossawebsolutions.bwserp.application.dto.StripeDados;
+import br.com.bossawebsolutions.bwserp.application.dto.UsuariosDto;
+import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoException;
 import br.com.bossawebsolutions.bwserp.application.exception.StripeIndisponivelException;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
+import br.com.bossawebsolutions.bwserp.application.service.AuthService;
 import br.com.bossawebsolutions.bwserp.application.service.CheckoutService;
 import br.com.bossawebsolutions.bwserp.application.service.CicloStripeService;
 import br.com.bossawebsolutions.bwserp.application.service.PlataformaService;
+import br.com.bossawebsolutions.bwserp.application.service.RecuperacaoSenhaService;
 import br.com.bossawebsolutions.bwserp.application.service.WebhookStripeService;
 import br.com.bossawebsolutions.bwserp.application.support.ClienteStripe;
 import br.com.bossawebsolutions.bwserp.domain.entity.Assinatura;
 import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
 import br.com.bossawebsolutions.bwserp.domain.entity.EnderecoCadastral;
+import br.com.bossawebsolutions.bwserp.domain.entity.RecuperacaoSenha;
+import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
+import br.com.bossawebsolutions.bwserp.domain.enums.ModoCheckout;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
 import br.com.bossawebsolutions.bwserp.domain.enums.SituacaoAssinatura;
 import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
 import br.com.bossawebsolutions.bwserp.domain.repository.AssinaturaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.EmpresaRepository;
+import br.com.bossawebsolutions.bwserp.domain.repository.RecuperacaoSenhaRepository;
+import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -38,6 +50,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -48,7 +61,9 @@ class PostgresStripeIT extends PostgresIntegrationTestSupport {
 
     private static final String PRECO = "price_sintetico";
     private static final String URL = "https://checkout.stripe.com/sintetico";
+    private static final String SENHA = "Senha1!sintetica";
 
+    private final AuthService auth;
     private final CheckoutService checkout;
     private final CicloStripeService ciclo;
     private final PlataformaService plataforma;
@@ -56,15 +71,21 @@ class PostgresStripeIT extends PostgresIntegrationTestSupport {
     private final ClienteStripe stripe;
     private final EmpresaRepository empresas;
     private final AssinaturaRepository assinaturas;
+    private final UsuarioRepository usuarios;
+    private final PasswordEncoder senhas;
+    private final RecuperacaoSenhaService recuperacaoSenha;
+    private final RecuperacaoSenhaRepository recuperacoes;
     private final JdbcTemplate jdbc;
     private final PostgresSessionIT.Relogio clock;
     private final TransactionTemplate tx;
 
     @Autowired
-    PostgresStripeIT(CheckoutService checkout, CicloStripeService ciclo, PlataformaService plataforma,
+    PostgresStripeIT(AuthService auth, CheckoutService checkout, CicloStripeService ciclo, PlataformaService plataforma,
             WebhookStripeService webhook, ClienteStripe stripe, EmpresaRepository empresas,
-            AssinaturaRepository assinaturas, JdbcTemplate jdbc, PostgresSessionIT.Relogio clock,
-            TransactionTemplate tx) {
+            AssinaturaRepository assinaturas, UsuarioRepository usuarios, PasswordEncoder senhas,
+            RecuperacaoSenhaService recuperacaoSenha, RecuperacaoSenhaRepository recuperacoes,
+            JdbcTemplate jdbc, PostgresSessionIT.Relogio clock, TransactionTemplate tx) {
+        this.auth = auth;
         this.checkout = checkout;
         this.ciclo = ciclo;
         this.plataforma = plataforma;
@@ -72,6 +93,10 @@ class PostgresStripeIT extends PostgresIntegrationTestSupport {
         this.stripe = stripe;
         this.empresas = empresas;
         this.assinaturas = assinaturas;
+        this.usuarios = usuarios;
+        this.senhas = senhas;
+        this.recuperacaoSenha = recuperacaoSenha;
+        this.recuperacoes = recuperacoes;
         this.jdbc = jdbc;
         this.clock = clock;
         this.tx = tx;
@@ -81,6 +106,91 @@ class PostgresStripeIT extends PostgresIntegrationTestSupport {
     void configurarStripeSimulado() {
         when(stripe.habilitado()).thenReturn(true);
         when(stripe.preco()).thenReturn(PRECO);
+    }
+
+    @Test
+    void elementsComFaturaReordenadaPermiteUmaUnicaTrocaConcorrenteERecuperacaoPorRefresh() throws Exception {
+        var admin = cadastrarAdminContratacao();
+        var outro = cadastrarAdminContratacao();
+        var acesso = auth.iniciarContratacao(new UsuariosDto.Login(admin.getEmail(), SENHA));
+        var acessoOutro = auth.iniciarContratacao(new UsuariosDto.Login(outro.getEmail(), SENHA));
+        UUID empresa = admin.getEmpresaId();
+        assertThatThrownBy(() -> checkout.contratarElements(acesso.token(), acessoOutro.fluxo()))
+                .isInstanceOf(AutenticacaoException.class);
+        when(stripe.elementsHabilitado()).thenReturn(true);
+        String cliente = "cus_elements";
+        String sessao = "cs_test_elements";
+        String externa = "sub_elements";
+        var tentativa = new AtomicReference<UUID>();
+        Instant agora = clock.instant();
+        Instant fimSessao = agora.plus(Duration.ofHours(23));
+        when(stripe.criarCliente(eq(empresa), any())).thenReturn(cliente);
+        when(stripe.criarSessao(any(), eq(empresa), eq(cliente), eq(PRECO), any(), eq(fimSessao), eq(ModoCheckout.ELEMENTS)))
+                .thenAnswer(invocacao -> {
+                    tentativa.set(invocacao.getArgument(0));
+                    return new StripeDados.Sessao(sessao, tentativa.get(), empresa, cliente, null, PRECO, "open",
+                            null, fimSessao, ModoCheckout.ELEMENTS, "segredo_sintetico");
+                });
+        assertThat(checkout.contratarElements(acesso.token(), acesso.fluxo()).clientSecret()).isEqualTo("segredo_sintetico");
+        assertThat(checkout.consultarContratacao(acesso.token(), acesso.fluxo()).estado())
+                .isEqualTo(EstadoContratacao.CHECKOUT_ABERTO);
+        var remota = remota(externa, tentativa.get(), empresa, cliente, null, null);
+        when(stripe.assinaturaDaFatura("in_elements")).thenReturn(externa);
+        when(stripe.consultarAssinatura(externa)).thenReturn(remota);
+        assertThat(ciclo.reconciliarEvento("invoice.paid", "in_elements")).isFalse();
+        when(stripe.consultarSessao(sessao, null)).thenReturn(new StripeDados.Sessao(sessao, tentativa.get(), empresa,
+                cliente, externa, PRECO, "complete", null, fimSessao, ModoCheckout.ELEMENTS, null));
+        assertThat(checkout.reconciliarEvento(sessao)).isTrue();
+        assertThat(auth.trocarContratacao(acesso.token(), acesso.fluxo())).isNull();
+
+        when(stripe.consultarCiclo(eq(remota), any(), any())).thenReturn(new StripeDados.Ciclo(
+                new StripeDados.Cobertura("in_elements", agora, agora.plus(Duration.ofDays(30))), false));
+        assertThat(ciclo.reconciliarEvento("invoice.paid", "in_elements")).isTrue();
+        assertThat(checkout.consultarContratacao(acesso.token(), acesso.fluxo()).estado())
+                .isEqualTo(EstadoContratacao.APROVADA);
+        assertThat(checkout.consultarContratacao(acessoOutro.token(), acessoOutro.fluxo()).estado())
+                .isEqualTo(EstadoContratacao.DISPONIVEL);
+
+        var partir = new CountDownLatch(1);
+        Callable<String> troca = () -> {
+            assertThat(partir.await(10, TimeUnit.SECONDS)).isTrue();
+            try {
+                return auth.trocarContratacao(acesso.token(), acesso.fluxo()).refreshToken();
+            } catch (AutenticacaoException e) {
+                return "";
+            }
+        };
+        try (var workers = Executors.newFixedThreadPool(2)) {
+            var primeira = workers.submit(troca);
+            var segunda = workers.submit(troca);
+            partir.countDown();
+            String resultadoUm = primeira.get(10, TimeUnit.SECONDS);
+            String resultadoDois = segunda.get(10, TimeUnit.SECONDS);
+            assertThat(resultadoUm.isEmpty()).isNotEqualTo(resultadoDois.isEmpty());
+            var recuperada = auth.refresh(resultadoUm.isEmpty() ? resultadoDois : resultadoUm);
+            assertThat(recuperada.token().usuario().id()).isEqualTo(admin.getId());
+        }
+        assertThat(jdbc.queryForObject("select count(*) from sessao where usuario_id = ? and not somente_cobranca",
+                Long.class, admin.getId())).isEqualTo(1L);
+        assertThatThrownBy(() -> auth.trocarContratacao(acesso.token(), acesso.fluxo()))
+                .isInstanceOf(AutenticacaoException.class);
+    }
+
+    @Test
+    void redefinirSenhaRevogaAContratacaoDoTitularSemAfetarOutroTenant() {
+        var admin = cadastrarAdminContratacao();
+        var outro = cadastrarAdminContratacao();
+        var acesso = auth.iniciarContratacao(new UsuariosDto.Login(admin.getEmail(), SENHA));
+        var acessoOutro = auth.iniciarContratacao(new UsuariosDto.Login(outro.getEmail(), SENHA));
+        String token = "a".repeat(43);
+        recuperacoes.save(new RecuperacaoSenha(admin, AuthService.digest(token), clock.instant()));
+        recuperacaoSenha.redefinir(new ContaPublicaDto.Redefinicao(token, "Outra1!sintetica"));
+
+        assertThatThrownBy(() -> auth.trocarContratacao(acesso.token(), acesso.fluxo()))
+                .isInstanceOf(AutenticacaoException.class);
+        assertThat(auth.trocarContratacao(acessoOutro.token(), acessoOutro.fluxo())).isNull();
+        assertThat(jdbc.queryForObject("select revogada_em is not null from sessao where id = ?",
+                Boolean.class, acesso.fluxo())).isTrue();
     }
 
     @Test
@@ -225,6 +335,16 @@ class PostgresStripeIT extends PostgresIntegrationTestSupport {
                     new EnderecoCadastral("01000000", "Rua sintética", "1", null, "Bairro", "Cidade", "SP")));
             assinaturas.save(Assinatura.pendente(empresa));
             return new Operador(UUID.randomUUID(), empresa.getId(), Perfil.ADMIN);
+        });
+    }
+
+    private Usuario cadastrarAdminContratacao() {
+        return tx.execute(status -> {
+            var empresa = empresas.save(Empresa.aguardandoAtivacao("Empresa sintética", null, null,
+                    new EnderecoCadastral("01000000", "Rua sintética", "1", null, "Bairro", "Cidade", "SP")));
+            assinaturas.save(Assinatura.pendente(empresa));
+            return usuarios.save(new Usuario(empresa.getId(), "Admin sintético", UUID.randomUUID() + "@example.invalid",
+                    senhas.encode(SENHA), Perfil.ADMIN, null));
         });
     }
 

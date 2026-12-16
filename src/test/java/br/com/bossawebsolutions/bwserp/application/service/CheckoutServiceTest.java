@@ -12,7 +12,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import br.com.bossawebsolutions.bwserp.application.dto.EstadoContratacao;
 import br.com.bossawebsolutions.bwserp.application.dto.StripeDados;
+import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoException;
 import br.com.bossawebsolutions.bwserp.application.exception.StripeIndisponivelException;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
 import br.com.bossawebsolutions.bwserp.application.support.ClienteStripe;
@@ -20,6 +22,7 @@ import br.com.bossawebsolutions.bwserp.domain.entity.Assinatura;
 import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
 import br.com.bossawebsolutions.bwserp.domain.entity.TentativaCheckout;
 import br.com.bossawebsolutions.bwserp.domain.enums.EstadoCheckout;
+import br.com.bossawebsolutions.bwserp.domain.enums.ModoCheckout;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
 import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
 import br.com.bossawebsolutions.bwserp.domain.repository.AssinaturaRepository;
@@ -46,10 +49,11 @@ class CheckoutServiceTest {
     private final AssinaturaRepository assinaturas = mock(AssinaturaRepository.class);
     private final TentativaCheckoutRepository tentativas = mock(TentativaCheckoutRepository.class);
     private final ClienteStripe stripe = mock(ClienteStripe.class);
+    private final AuthService auth = mock(AuthService.class);
     private final Clock clock = mock(Clock.class);
     private final PlatformTransactionManager transacoes = mock(PlatformTransactionManager.class);
     private final CheckoutService checkout = new CheckoutService(assinaturas, tentativas, mock(PlataformaService.class),
-            stripe, clock, clock, transacoes);
+            stripe, auth, clock, clock, transacoes);
     private final Empresa empresa = new Empresa("Empresa sintética");
     private final Operador admin = new Operador(UUID.randomUUID(), empresa.getId(), Perfil.ADMIN);
     private final Assinatura assinatura = Assinatura.pendente(empresa);
@@ -140,6 +144,83 @@ class CheckoutServiceTest {
         var outro = new Operador(UUID.randomUUID(), empresaComercial.getId(), Perfil.ADMIN);
         assertThat(checkout.portal(outro).url()).startsWith("https://billing.stripe.com/");
         verify(stripe).criarPortal(empresaComercial.getId(), "cus_outro");
+    }
+
+    @Test
+    void elementsRecuperaCriacaoIncertaECartaoPodeSerCorrigidoNaMesmaSessao() {
+        String token = "s".repeat(43);
+        UUID fluxo = UUID.randomUUID();
+        prepararElements(token, fluxo);
+        Instant fim = AGORA.plusSeconds(600);
+        when(stripe.criarSessao(any(), eq(empresa.getId()), eq(CLIENTE), eq(PRECO), any(), any(),
+                eq(ModoCheckout.ELEMENTS))).thenThrow(new StripeIndisponivelException())
+                .thenAnswer(invocacao -> elements("open", null, fim));
+        assertThat(checkout.consultarContratacao(token, fluxo).estado()).isEqualTo(EstadoContratacao.DISPONIVEL);
+        assertThat(checkout.contratarElements(token, fluxo)).isNull();
+        assertThat(checkout.consultarContratacao(token, fluxo).estado()).isEqualTo(EstadoContratacao.PROCESSANDO);
+        assertThatThrownBy(() -> checkout.contratar(admin)).isInstanceOf(RegraException.class)
+                .hasFieldOrPropertyWithValue("code", "CHECKOUT_ELEMENTS_EM_ANDAMENTO");
+
+        var resultado = checkout.contratarElements(token, fluxo);
+        assertThat(resultado.clientSecret()).isEqualTo("segredo_sintetico");
+        assertThat(resultado.toString()).doesNotContain("segredo_sintetico");
+        var tentativa = salva.get();
+        verify(stripe, times(2)).criarSessao(eq(tentativa.getId()), eq(empresa.getId()), eq(CLIENTE), eq(PRECO),
+                eq(tentativa.getChaveIdempotencia() + "-session"), any(), eq(ModoCheckout.ELEMENTS));
+        assertThat(checkout.consultarContratacao(token, fluxo).estado()).isEqualTo(EstadoContratacao.CHECKOUT_ABERTO);
+
+        when(stripe.consultarSessao("cs_test_sintetica", PRECO))
+                .thenReturn(elements("open", null, fim), elements("complete", "sub_sintetica", fim));
+        assertThat(checkout.contratarElements(token, fluxo)).isEqualTo(resultado);
+        assertThat(checkout.contratarElements(token, fluxo)).isNull();
+        assertThat(checkout.contratarElements(token, fluxo)).isNull();
+        assertThat(checkout.consultarContratacao(token, fluxo).estado()).isEqualTo(EstadoContratacao.PROCESSANDO);
+        assertThat(assinatura.elegivel(AGORA)).isFalse();
+        verify(stripe, times(1)).criarCliente(eq(empresa.getId()), any());
+    }
+
+    @Test
+    void elementsPreservaCheckoutHospedadoERecusaLeituraCanonicaEmModoIncompativel() {
+        String token = "s".repeat(43);
+        UUID fluxo = UUID.randomUUID();
+        prepararElements(token, fluxo);
+        Instant fim = AGORA.plusSeconds(600);
+        when(stripe.criarSessao(any(), eq(empresa.getId()), eq(CLIENTE), eq(PRECO), any(), any()))
+                .thenAnswer(invocacao -> sessao("open", null, fim));
+        assertThat(checkout.contratar(admin).url()).isEqualTo(URL);
+        assertThat(checkout.consultarContratacao(token, fluxo).estado()).isEqualTo(EstadoContratacao.CHECKOUT_HOSPEDADO);
+        assertThatThrownBy(() -> checkout.contratarElements(token, fluxo)).isInstanceOf(RegraException.class)
+                .hasFieldOrPropertyWithValue("code", "CHECKOUT_HOSPEDADO_EM_ANDAMENTO");
+        when(stripe.consultarSessao("cs_test_sintetica", null)).thenReturn(elements("complete", "sub_sintetica", fim));
+        assertThat(checkout.reconciliarEvento("cs_test_sintetica")).isFalse();
+        assertThat(assinatura.getStripeSubscriptionId()).isNull();
+        assertThat(salva.get().getModoCheckout()).isEqualTo(ModoCheckout.HOSPEDADO);
+    }
+
+    @Test
+    void elementsRevalidaAcessoAposChamadaAoProvedor() {
+        String token = "s".repeat(43);
+        UUID fluxo = UUID.randomUUID();
+        prepararElements(token, fluxo);
+        when(auth.assinaturaDaContratacao(token, fluxo)).thenReturn(assinatura)
+                .thenThrow(new AutenticacaoException("NAO_AUTENTICADO", "Autenticação necessária."));
+        when(stripe.criarSessao(any(), eq(empresa.getId()), eq(CLIENTE), eq(PRECO), any(), any(),
+                eq(ModoCheckout.ELEMENTS))).thenAnswer(invocacao -> elements("open", null, AGORA.plusSeconds(600)));
+        assertThatThrownBy(() -> checkout.contratarElements(token, fluxo))
+                .isInstanceOf(AutenticacaoException.class);
+        assertThat(salva.get().getEstado()).isEqualTo(EstadoCheckout.ABERTA);
+    }
+
+    private void prepararElements(String token, UUID fluxo) {
+        when(auth.assinaturaDaContratacao(token, fluxo)).thenReturn(assinatura);
+        when(stripe.elementsHabilitado()).thenReturn(true);
+        when(tentativas.findByIdAndAssinaturaEmpresaId(any(), eq(empresa.getId())))
+                .thenAnswer(invocacao -> Optional.ofNullable(salva.get()));
+    }
+
+    private StripeDados.Sessao elements(String estado, String stripeAssinatura, Instant expiraEm) {
+        return new StripeDados.Sessao("cs_test_sintetica", salva.get().getId(), empresa.getId(), CLIENTE,
+                stripeAssinatura, PRECO, estado, null, expiraEm, ModoCheckout.ELEMENTS, "segredo_sintetico");
     }
 
     private StripeDados.Sessao sessao(String estado, String stripeAssinatura, Instant expiraEm) {

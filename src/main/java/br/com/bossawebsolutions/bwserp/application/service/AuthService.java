@@ -1,12 +1,15 @@
 package br.com.bossawebsolutions.bwserp.application.service;
 
+import br.com.bossawebsolutions.bwserp.application.dto.ContratacaoDto;
 import br.com.bossawebsolutions.bwserp.application.dto.SessaoEmitida;
 import br.com.bossawebsolutions.bwserp.application.dto.UsuariosDto;
 import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoException;
 import br.com.bossawebsolutions.bwserp.application.mapper.UsuarioMapper;
+import br.com.bossawebsolutions.bwserp.domain.entity.Assinatura;
 import br.com.bossawebsolutions.bwserp.domain.entity.RefreshToken;
 import br.com.bossawebsolutions.bwserp.domain.entity.Sessao;
 import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
+import br.com.bossawebsolutions.bwserp.domain.enums.ModalidadeAssinatura;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
 import br.com.bossawebsolutions.bwserp.domain.repository.AssinaturaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.RefreshTokenRepository;
@@ -71,9 +74,7 @@ public class AuthService {
         var vigencia = relogioVigencia.instant();
         var assinatura = assinaturas.findByEmpresaId(usuario.getEmpresaId())
                 .filter(a -> a.elegivel(vigencia)).orElseThrow(AuthService::credenciaisInvalidas);
-        var sessao = sessoes.save(Sessao.comercial(usuario.getEmpresaId(), usuario.getId(), agora,
-                assinatura.getGeracaoAcesso()));
-        return emitir(usuario, sessao, agora);
+        return abrirSessao(usuario, assinatura, agora);
     }
 
     @Transactional
@@ -89,6 +90,83 @@ public class AuthService {
         var sessao = sessoes.save(Sessao.cobranca(usuario.getEmpresaId(), usuario.getId(), agora,
                 assinatura.getGeracaoAcesso()));
         return new UsuariosDto.TokenCobranca(emitirBearer(usuario, sessao, agora, true, 300), 300);
+    }
+
+    @Transactional
+    public ContratacaoDto.Credencial iniciarContratacao(UsuariosDto.Login dados) {
+        var usuario = validarCredenciais(dados);
+        if (usuario.getPerfil() != Perfil.ADMIN) {
+            throw credenciaisInvalidas();
+        }
+        var assinatura = assinaturas.bloquear(usuario.getEmpresaId()).orElseThrow(AuthService::credenciaisInvalidas);
+        var vigencia = relogioVigencia.instant();
+        if (!assinatura.permiteCobranca(vigencia)) {
+            throw credenciaisInvalidas();
+        }
+        String token = novoToken();
+        var fluxo = sessoes.save(Sessao.contratacao(usuario.getEmpresaId(), usuario.getId(), clock.instant(),
+                geracaoContratacao(assinatura, vigencia), digest(token)));
+        return new ContratacaoDto.Credencial(fluxo.getId(), usuario.getId(), fluxo.getExpiraEm(), token);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    Assinatura assinaturaDaContratacao(String token, UUID fluxo) {
+        return bloquearContratacao(token, fluxo).assinatura();
+    }
+
+    @Transactional
+    public SessaoEmitida trocarContratacao(String token, UUID fluxo) {
+        var contexto = bloquearContratacao(token, fluxo);
+        if (!contexto.assinatura().elegivel(relogioVigencia.instant())) {
+            return null;
+        }
+        var agora = clock.instant();
+        if (!contexto.credencial().valida(agora)) {
+            throw naoAutenticado();
+        }
+        contexto.credencial().revogar(agora);
+        return abrirSessao(contexto.usuario(), contexto.assinatura(), agora);
+    }
+
+    @Transactional
+    public void revogarContratacao(String token) {
+        if (token == null || !token.matches("[A-Za-z0-9_-]{43}")) {
+            return;
+        }
+        sessoes.fluxoDaContratacao(digest(token)).flatMap(id -> sessoes.usuarioDaSessao(id)
+                .flatMap(repo::bloquearIdentidade)
+                .flatMap(u -> sessoes.bloquear(id, u.getEmpresaId(), u.getId())))
+                .ifPresent(s -> s.revogar(clock.instant()));
+    }
+
+    private ContextoContratacao bloquearContratacao(String token, UUID fluxo) {
+        if (fluxo == null || sessoes.fluxoDaContratacao(digestValido(token)).filter(fluxo::equals).isEmpty()) {
+            throw naoAutenticado();
+        }
+        var uid = sessoes.usuarioDaSessao(fluxo).orElseThrow(AuthService::naoAutenticado);
+        var usuario = repo.bloquearIdentidade(uid).filter(u -> u.isAtivo() && u.getPerfil() == Perfil.ADMIN)
+                .orElseThrow(AuthService::naoAutenticado);
+        var credencial = sessoes.bloquear(fluxo, usuario.getEmpresaId(), uid).orElseThrow(AuthService::naoAutenticado);
+        var assinatura = assinaturas.bloquear(usuario.getEmpresaId()).orElseThrow(AuthService::naoAutenticado);
+        var vigencia = relogioVigencia.instant();
+        boolean comercialElegivel = assinatura.getModalidade() == ModalidadeAssinatura.COMERCIAL
+                && assinatura.elegivel(vigencia);
+        long geracao = geracaoContratacao(assinatura, vigencia);
+        long geracaoDaCredencial = credencial.geracaoDaContratacao();
+        boolean mesmaGeracao = geracao == geracaoDaCredencial;
+        // A primeira cobertura confirmada avança uma geração. O Bearer antigo de cobrança continua invalidado.
+        boolean primeiraCobertura = comercialElegivel && geracao - geracaoDaCredencial == 1;
+        if (!credencial.valida(clock.instant())
+                || !(assinatura.permiteCobranca(vigencia) || comercialElegivel)
+                || !(mesmaGeracao || primeiraCobertura)) {
+            throw naoAutenticado();
+        }
+        return new ContextoContratacao(usuario, credencial, assinatura);
+    }
+
+    private static long geracaoContratacao(Assinatura assinatura, Instant vigencia) {
+        // A expiração VIP pode ser registrada pelo job ou pela próxima contratação explícita.
+        return assinatura.getGeracaoAcesso() + (assinatura.vipExpirado(vigencia) ? 1 : 0);
     }
 
     private Usuario validarCredenciais(UsuariosDto.Login d) {
@@ -196,12 +274,22 @@ public class AuthService {
     }
 
     private SessaoEmitida emitir(Usuario usuario, Sessao sessao, Instant agora) {
-        byte[] bytes = new byte[32];
-        random.nextBytes(bytes);
-        String refresh = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        String refresh = novoToken();
         tokens.save(new RefreshToken(sessao, digest(refresh), agora));
         String access = emitirBearer(usuario, sessao, agora, false, 900);
         return new SessaoEmitida(new UsuariosDto.Token(access, 900, mapper.view(usuario)), refresh);
+    }
+
+    private SessaoEmitida abrirSessao(Usuario usuario, Assinatura assinatura, Instant agora) {
+        var sessao = sessoes.save(Sessao.comercial(usuario.getEmpresaId(), usuario.getId(), agora,
+                assinatura.getGeracaoAcesso()));
+        return emitir(usuario, sessao, agora);
+    }
+
+    private String novoToken() {
+        byte[] bytes = new byte[32];
+        random.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     private String emitirBearer(Usuario usuario, Sessao sessao, Instant agora, boolean cobranca, long segundos) {
@@ -237,5 +325,8 @@ public class AuthService {
 
     private static AutenticacaoException credenciaisInvalidas() {
         return new AutenticacaoException("CREDENCIAIS_INVALIDAS", "Credenciais inválidas.");
+    }
+
+    private record ContextoContratacao(Usuario usuario, Sessao credencial, Assinatura assinatura) {
     }
 }

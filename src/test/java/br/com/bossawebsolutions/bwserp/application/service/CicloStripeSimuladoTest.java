@@ -61,7 +61,7 @@ class CicloStripeSimuladoTest {
     private final PlataformaService plataforma = new PlataformaService(assinaturas,
             mock(AuditoriaAdministrativaRepository.class), vigencia, stripe);
     private final CheckoutService checkout = new CheckoutService(assinaturas, tentativas, plataforma, stripe,
-            relogioReal, vigencia, transacoes);
+            mock(AuthService.class), relogioReal, vigencia, transacoes);
     private final CicloStripeService ciclo = new CicloStripeService(assinaturas, tentativas, stripe, vigencia, transacoes);
     private final WebhookStripeService webhook = new WebhookStripeService(stripe, eventos, checkout, ciclo, relogioReal);
     private final CobrancaStripeJob job = new CobrancaStripeJob(stripe, webhook, checkout, ciclo);

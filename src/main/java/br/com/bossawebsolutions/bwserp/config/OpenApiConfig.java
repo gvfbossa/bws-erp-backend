@@ -1,6 +1,7 @@
 package br.com.bossawebsolutions.bwserp.config;
 
 import br.com.bossawebsolutions.bwserp.web.controller.AssinaturaController;
+import br.com.bossawebsolutions.bwserp.web.controller.ContratacaoController;
 import br.com.bossawebsolutions.bwserp.web.controller.ContaPublicaController;
 import br.com.bossawebsolutions.bwserp.web.controller.StripeWebhookController;
 import io.swagger.v3.oas.annotations.OpenAPIDefinition;
@@ -36,7 +37,9 @@ import org.springframework.context.annotation.Configuration;
 @SecurityScheme(name = "refreshCookie", type = SecuritySchemeType.APIKEY, in = SecuritySchemeIn.COOKIE,
         paramName = "__Host-bwserp-refresh", description = "HttpOnly, Secure, SameSite=Strict, Path=/, sem Domain/Max-Age. Somente endpoints de sessão.")
 @SecurityScheme(name = "csrfHeader", type = SecuritySchemeType.APIKEY, in = SecuritySchemeIn.HEADER,
-        paramName = "X-CSRF-TOKEN", description = "Obtido em GET /api/v1/auth/csrf, vinculado ao cookie. Substituir pelo header de login/refresh.")
+        paramName = "X-CSRF-TOKEN", description = "Vinculado ao contexto de sessão ou de contratação. Obter no bootstrap ou na resposta de acesso.")
+@SecurityScheme(name = "contratacaoCookie", type = SecuritySchemeType.APIKEY, in = SecuritySchemeIn.COOKIE,
+        paramName = "__Host-bwserp-contratacao", description = "Credencial HttpOnly, Secure, SameSite=Strict, com prazo de 30 minutos.")
 @SecurityScheme(name = "stripeSignature", type = SecuritySchemeType.APIKEY, in = SecuritySchemeIn.HEADER,
         paramName = "Stripe-Signature", description = "Assinatura Stripe do corpo original do evento.")
 public class OpenApiConfig {
@@ -84,6 +87,7 @@ public class OpenApiConfig {
             return;
         }
         boolean publica = CONTA_PUBLICA.contains(path);
+        boolean contratacao = path.equals(ContratacaoController.ROTA) || path.startsWith(ContratacaoController.ROTA + "/");
         boolean fluxoCookie = path.startsWith("/api/v1/auth/") && !path.endsWith("/me") && !publica;
         if (publica) {
             op.setSecurity(List.of());
@@ -109,6 +113,9 @@ public class OpenApiConfig {
                     + "Enviar credentials e omitir Authorization nestes endpoints. POST exige X-CSRF-TOKEN e cookie antiforgery. "
                     + "Refresh opaco nunca é devolvido no JSON. Sem tolerância de reutilização; repetir token consumido revoga a família. "
                     + "Inatividade 8h, teto 24h; logout-all abrange somente o próprio usuário.");
+        }
+        if (contratacao) {
+            documentarContratacao(path, op);
         }
         for (String status : List.of("400", "401", "403", "404", "409", "500")) {
             if (!op.getResponses().containsKey(status)) {
@@ -151,12 +158,48 @@ public class OpenApiConfig {
                         new Header().description("Cookies HttpOnly de sessão/antiforgery quando emitidos ou removidos.")
                                 .schema(new StringSchema())));
             }
-            if (path.endsWith("/login") || path.endsWith("/refresh")) {
+            if (path.endsWith("/login") || path.endsWith("/refresh") || path.equals(ContratacaoController.SESSAO)) {
                 op.getResponses().entrySet().stream().filter(entry -> entry.getKey().startsWith("2"))
+                        .filter(entry -> !path.equals(ContratacaoController.SESSAO) || "200".equals(entry.getKey()))
                         .forEach(entry -> entry.getValue().addHeaderObject("X-CSRF-TOKEN",
                                 new Header().description("Novo antiforgery; substituir o anterior.")
                                         .schema(new StringSchema())));
             }
+        }
+    }
+
+    private void documentarContratacao(String path, Operation op) {
+        boolean acesso = path.equals(ContratacaoController.ACESSO);
+        boolean consulta = path.equals(ContratacaoController.ROTA);
+        var seguranca = new io.swagger.v3.oas.models.security.SecurityRequirement();
+        if (!acesso) {
+            seguranca.addList("contratacaoCookie");
+        }
+        if (!consulta) {
+            seguranca.addList("csrfHeader");
+            op.addParametersItem(new Parameter().in("header").name("Origin").required(true)
+                    .description("Origem exata da allowlist. Usar a mesma origem no navegador.")
+                    .schema(new StringSchema()));
+        }
+        op.setSecurity(List.of(seguranca));
+        op.setDescription((op.getDescription() == null ? "" : op.getDescription() + " ")
+                + "Enviar cookies e omitir Authorization. Usar X-Contratacao-Fluxo nas rotas após o acesso.");
+        if (acesso) {
+            op.getResponses().addApiResponse("429", respostaErro("Limite de tentativas de login excedido."));
+        }
+        if (path.equals(ContratacaoController.CHECKOUT)) {
+            op.getResponses().addApiResponse("503", respostaErro("Cobrança Elements temporariamente indisponível."));
+        }
+        if (acesso || path.equals(ContratacaoController.SESSAO)) {
+            op.getResponses().get("200").addHeaderObject("Set-Cookie",
+                    new Header().description("Cookies HttpOnly de contratação ou da sessão emitida.")
+                            .schema(new StringSchema()));
+        }
+        var pendente = op.getResponses().get("202");
+        if (pendente != null) {
+            pendente.setContent(null);
+            pendente.addHeaderObject("Retry-After", new Header().description("Espera em segundos antes de nova consulta.")
+                    .schema(new IntegerSchema()));
         }
     }
 

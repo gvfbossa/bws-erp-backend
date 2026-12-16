@@ -4,6 +4,7 @@ import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import br.com.bossawebsolutions.bwserp.application.dto.ContratacaoDto;
 import br.com.bossawebsolutions.bwserp.application.dto.UsuariosDto;
 import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoException;
 import br.com.bossawebsolutions.bwserp.application.mapper.UsuarioMapper;
@@ -292,6 +293,122 @@ class AuthServiceTest {
             assertThatThrownBy(() -> service.refresh(token)).isInstanceOf(AutenticacaoException.class);
         }
         verifyNoInteractions(repo, sessoes, tokens, jwt);
+    }
+
+    @Test
+    void contratacaoTrocaSomenteAposCoberturaEConsomeUmaVez() {
+        var empresa = Empresa.aguardandoAtivacao("Cliente sintético", null, null,
+                new EnderecoCadastral("01000000", "Rua Sintética", "1", null, "Bairro", "Cidade", "SP"));
+        var assinatura = Assinatura.pendente(empresa);
+        var admin = prepararAdminContratacao(empresa, assinatura);
+        var dados = new UsuariosDto.Login(admin.getEmail(), "senha-sintetica");
+        var acesso = service.iniciarContratacao(dados);
+        var credencial = registrarFluxo(acesso, admin);
+        assertThat(acesso.expiraEm()).isEqualTo(clock.instant().plus(Duration.ofMinutes(30)));
+        assertThat(acesso.token()).hasSize(43);
+        assertThat(acesso.toString()).doesNotContain(acesso.token());
+        assertThat(credencial.correspondeAoAcesso(false, 0)).isFalse();
+        assertThat(credencial.correspondeAoAcesso(true, 0)).isFalse();
+        assertThatThrownBy(() -> service.trocarContratacao(acesso.token(), UUID.randomUUID()))
+                .isInstanceOf(AutenticacaoException.class);
+
+        assinatura.vincularClienteStripe("cus_teste", false);
+        assinatura.vincularAssinaturaStripe("sub_teste", "price_teste", clock.instant());
+        assertThat(service.trocarContratacao(acesso.token(), acesso.fluxo())).isNull();
+        assertThat(credencial.getRevogadaEm()).isNull();
+        verifyNoInteractions(tokens, jwt);
+
+        assinatura.aplicarCicloStripe("in_teste", clock.instant().plus(Duration.ofDays(30)),
+                false, null, null, false, clock.instant());
+        when(jwt.encode(any())).thenReturn(Jwt.withTokenValue("access-sintetico").header("alg", "HS256")
+                .subject("sintetico").build());
+        var sessao = service.trocarContratacao(acesso.token(), acesso.fluxo());
+        assertThat(sessao.token().usuario().id()).isEqualTo(admin.getId());
+        assertThat(sessao.refreshToken()).isNotEqualTo(acesso.token());
+        assertThat(credencial.getRevogadaEm()).isEqualTo(clock.instant());
+        assertThatThrownBy(() -> service.trocarContratacao(acesso.token(), acesso.fluxo()))
+                .isInstanceOf(AutenticacaoException.class);
+        verify(tokens, times(1)).save(any());
+        verify(jwt, times(1)).encode(any());
+    }
+
+    @Test
+    void contratacaoExpiraNoLimiteERejeitaRevogacaoEPerdaDePerfil() {
+        var agora = clock.instant();
+        var tempo = new RelogioVigenciaTeste(agora);
+        var autenticacao = new AuthService(repo, encoder, jwt, Mappers.getMapper(UsuarioMapper.class),
+                tempo, tempo, sessoes, tokens, empresas);
+        var empresa = new Empresa("Cliente sintético");
+        var assinatura = Assinatura.pendente(empresa);
+        var admin = prepararAdminContratacao(empresa, assinatura);
+        var dados = new UsuariosDto.Login(admin.getEmail(), "senha-sintetica");
+        var expira = autenticacao.iniciarContratacao(dados);
+        registrarFluxo(expira, admin);
+        tempo.avancarPara(expira.expiraEm());
+        assertThatThrownBy(() -> autenticacao.trocarContratacao(expira.token(), expira.fluxo()))
+                .isInstanceOf(AutenticacaoException.class);
+
+        var revogado = autenticacao.iniciarContratacao(dados);
+        registrarFluxo(revogado, admin);
+        autenticacao.revogarContratacao(revogado.token());
+        assertThatThrownBy(() -> autenticacao.trocarContratacao(revogado.token(), revogado.fluxo()))
+                .isInstanceOf(AutenticacaoException.class);
+
+        var rebaixado = autenticacao.iniciarContratacao(dados);
+        registrarFluxo(rebaixado, admin);
+        admin.atualizar(null, Perfil.VENDEDOR, null, null);
+        assertThatThrownBy(() -> autenticacao.trocarContratacao(rebaixado.token(), rebaixado.fluxo()))
+                .isInstanceOf(AutenticacaoException.class);
+        assertThatThrownBy(() -> autenticacao.iniciarContratacao(dados)).isInstanceOf(AutenticacaoException.class);
+        verifyNoInteractions(tokens, jwt);
+    }
+
+    @Test
+    void contratacaoBloqueiaInternaEVipVigenteERetomaVipExpirado() {
+        var agora = clock.instant();
+        var tempo = new RelogioVigenciaTeste(agora);
+        var autenticacao = new AuthService(repo, encoder, jwt, Mappers.getMapper(UsuarioMapper.class),
+                tempo, tempo, sessoes, tokens, empresas);
+        var interna = Empresa.inicial("Empresa interna sintética");
+        var adminInterno = prepararAdminContratacao(interna, Assinatura.interna(interna));
+        assertThatThrownBy(() -> autenticacao.iniciarContratacao(new UsuariosDto.Login(adminInterno.getEmail(), "senha")))
+                .isInstanceOf(AutenticacaoException.class);
+
+        var empresa = new Empresa("Cliente VIP sintético");
+        var vip = Assinatura.pendente(empresa);
+        vip.concederVip(agora, agora.plusSeconds(10));
+        var adminVip = prepararAdminContratacao(empresa, vip);
+        var dados = new UsuariosDto.Login(adminVip.getEmail(), "senha");
+        assertThatThrownBy(() -> autenticacao.iniciarContratacao(dados)).isInstanceOf(AutenticacaoException.class);
+        tempo.avancarPara(agora.plusSeconds(10));
+        var acesso = autenticacao.iniciarContratacao(dados);
+        registrarFluxo(acesso, adminVip);
+        vip.registrarExpiracao(tempo.instant());
+        vip.iniciarContratacao(tempo.instant());
+        assertThat(autenticacao.trocarContratacao(acesso.token(), acesso.fluxo())).isNull();
+        verifyNoInteractions(tokens, jwt);
+    }
+
+    private Usuario prepararAdminContratacao(Empresa empresa, Assinatura assinatura) {
+        var admin = new Usuario(empresa.getId(), "Admin sintético", empresa.getId() + "@example.invalid",
+                "hash-sintetico", Perfil.ADMIN, null);
+        when(empresas.bloquear(empresa.getId())).thenReturn(Optional.of(assinatura));
+        when(repo.bloquearPorEmail(admin.getEmail())).thenReturn(Optional.of(admin));
+        when(repo.bloquearIdentidade(admin.getId())).thenReturn(Optional.of(admin));
+        when(encoder.matches(any(), eq(admin.getSenhaHash()))).thenReturn(true);
+        when(sessoes.save(any())).thenAnswer(i -> i.getArgument(0));
+        return admin;
+    }
+
+    private Sessao registrarFluxo(ContratacaoDto.Credencial acesso, Usuario usuario) {
+        var captor = ArgumentCaptor.forClass(Sessao.class);
+        verify(sessoes, atLeastOnce()).save(captor.capture());
+        var credencial = captor.getValue();
+        when(sessoes.fluxoDaContratacao(AuthService.digest(acesso.token()))).thenReturn(Optional.of(acesso.fluxo()));
+        when(sessoes.usuarioDaSessao(acesso.fluxo())).thenReturn(Optional.of(usuario.getId()));
+        when(sessoes.bloquear(acesso.fluxo(), usuario.getEmpresaId(), usuario.getId()))
+                .thenReturn(Optional.of(credencial));
+        return credencial;
     }
 
 }

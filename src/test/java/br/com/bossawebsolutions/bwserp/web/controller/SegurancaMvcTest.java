@@ -6,7 +6,10 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import br.com.bossawebsolutions.bwserp.application.dto.AcaoContratacao;
 import br.com.bossawebsolutions.bwserp.application.dto.ClienteDto;
+import br.com.bossawebsolutions.bwserp.application.dto.ContratacaoDto;
+import br.com.bossawebsolutions.bwserp.application.dto.EstadoContratacao;
 import br.com.bossawebsolutions.bwserp.application.dto.EstoqueDto;
 import br.com.bossawebsolutions.bwserp.application.dto.OperacaoDto;
 import br.com.bossawebsolutions.bwserp.application.dto.PagamentoDto;
@@ -50,6 +53,7 @@ import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
 import br.com.bossawebsolutions.bwserp.domain.support.EntidadesFixture;
 import br.com.bossawebsolutions.bwserp.web.exception.Erros;
 import br.com.bossawebsolutions.bwserp.web.exception.ErrosSeguranca;
+import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -99,7 +103,7 @@ import tools.jackson.databind.node.ObjectNode;
 @WebMvcTest(controllers = { AuthController.class, UsuariosController.class, ProdutoController.class,
         ClienteController.class, EstoqueController.class, VendaController.class, DashboardController.class,
         OperacaoController.class, ContaPublicaController.class, AssinaturaController.class, PlataformaController.class,
-        CobrancaController.class, StripeWebhookController.class })
+        CobrancaController.class, ContratacaoController.class, StripeWebhookController.class })
 @Import({ AuthCookieFilter.class, SegurancaConfig.class, LoginLimiter.class, ContaPublicaLimiter.class, Erros.class,
         ErrosSeguranca.class, OpenApiConfig.class, JsonConfig.class })
 @ImportAutoConfiguration({ SpringDocConfiguration.class, SpringDocWebMvcConfiguration.class,
@@ -238,7 +242,7 @@ class SegurancaMvcTest {
 
     private RequestPostProcessor antiforgery() {
         return request -> {
-            if (request.getRequestURI().equals("/api/v1/auth/login")) {
+            if (List.of("/api/v1/auth/login", ContratacaoController.ACESSO).contains(request.getRequestURI())) {
                 var response = new MockHttpServletResponse();
                 String csrf = cookies.emitirCsrf(response, null);
                 request.addHeader("Origin", "http://localhost:4200");
@@ -300,10 +304,20 @@ class SegurancaMvcTest {
             assertThat(respostas.path("405").path("headers").has("Allow")).isTrue();
             assertThat(respostas.has("415")).isEqualTo(operacao.getValue().has("requestBody"));
             assertThat(respostas.has("429")).isEqualTo(List.of("/api/v1/auth/login", ContaPublicaController.CADASTRO,
-                    ContaPublicaController.SOLICITACAO, ContaPublicaController.REDEFINICAO, AssinaturaController.ACESSO)
+                    ContaPublicaController.SOLICITACAO, ContaPublicaController.REDEFINICAO, AssinaturaController.ACESSO,
+                    ContratacaoController.ACESSO)
                     .contains(path.getKey()));
         }));
-        assertThat(api.path("paths").size()).isEqualTo(39);
+        assertThat(api.path("paths").size()).isEqualTo(43);
+        var contratacao = api.path("paths").path(ContratacaoController.CHECKOUT).path("post");
+        assertThat(contratacao.path("security").get(0).has("contratacaoCookie")).isTrue();
+        assertThat(contratacao.path("security").get(0).has("csrfHeader")).isTrue();
+        assertThat(contratacao.path("parameters").toString()).contains(ContratacaoController.FLUXO);
+        assertThat(contratacao.path("responses").path("202").has("content")).isFalse();
+        assertThat(api.path("paths").path(ContratacaoController.SESSAO).path("post").path("responses").path("202")
+                .path("headers").has("Set-Cookie")).isFalse();
+        assertThat(api.path("components").path("schemas").path("ContratacaoCheckout").path("properties")
+                .has("clientSecret")).isTrue();
         var acesso = api.path("paths").path(AssinaturaController.ACESSO).path("post");
         assertThat(acesso.path("security").isArray()).isTrue();
         assertThat(acesso.path("security").size()).isZero();
@@ -599,6 +613,13 @@ class SegurancaMvcTest {
                 .content("{\"email\":\"limite@example.invalid\",\"senha\":\"senha-sintetica\"}")).andExpect(status()
                 .isTooManyRequests()).andExpect(jsonPath("$.code").value("LIMITE_LOGIN")).andExpect(jsonPath("$.senha")
                 .doesNotExist());
+        mvc.perform(post(ContratacaoController.ACESSO).with(antiforgery()).with(req -> {
+            req.setRemoteAddr("192.0.2.42");
+            return req;
+        }).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"limite@example.invalid\",\"senha\":\"senha-sintetica\"}"))
+                .andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("LIMITE_LOGIN"));
+        verify(auth, never()).iniciarContratacao(any());
     }
 
     @Test
@@ -1014,6 +1035,69 @@ class SegurancaMvcTest {
         assertThat(cookie.getDomain()).isNull();
         assertThat(cookie.getMaxAge()).isEqualTo(-1);
         assertThat(result.getResponse().getContentAsString()).doesNotContain("r".repeat(43));
+    }
+
+    @Test
+    void contratacaoTemAntiforgeryProprioESoTrocaCookiesAposConfirmacao() throws Exception {
+        String origem = "http://localhost:4200";
+        String token = "c".repeat(43);
+        UUID fluxo = UUID.randomUUID();
+        Instant expiraEm = Instant.parse("2030-01-01T12:30:00Z");
+        String dados = "{\"email\":\"teste@example.invalid\",\"senha\":\"senha-sintetica\"}";
+        when(auth.iniciarContratacao(any())).thenReturn(new ContratacaoDto.Credencial(fluxo, id, expiraEm, token));
+        mvc.perform(post(ContratacaoController.ACESSO).header("Origin", origem)
+                .contentType(MediaType.APPLICATION_JSON).content(dados)).andExpect(status().isForbidden());
+        var acesso = mvc.perform(post(ContratacaoController.ACESSO).with(antiforgery())
+                .contentType(MediaType.APPLICATION_JSON).content(dados))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(cookie().httpOnly("__Host-bwserp-contratacao", true))
+                .andExpect(cookie().secure("__Host-bwserp-contratacao", true))
+                .andExpect(cookie().sameSite("__Host-bwserp-contratacao", "Strict"))
+                .andExpect(cookie().doesNotExist("__Host-bwserp-refresh"))
+                .andExpect(jsonPath("$.fluxo").value(fluxo.toString()))
+                .andExpect(jsonPath("$.usuarioId").value(id.toString()))
+                .andExpect(jsonPath("$.token").doesNotExist()).andReturn().getResponse();
+        String csrf = json.readTree(acesso.getContentAsString()).path("csrfToken").asString();
+        var restritos = acesso.getCookies();
+        mvc.perform(post(ContratacaoController.CHECKOUT).header("Origin", origem)
+                .header("Sec-Fetch-Site", "same-site").header("X-CSRF-TOKEN", csrf)
+                .header(ContratacaoController.FLUXO, fluxo).cookie(restritos))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(ContratacaoController.CHECKOUT).header("Origin", origem)
+                .header(ContratacaoController.FLUXO, fluxo).cookie(restritos))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(ContratacaoController.CHECKOUT).header("Origin", origem)
+                .header("X-CSRF-TOKEN", csrf).header(ContratacaoController.FLUXO, fluxo)
+                .cookie(new Cookie("__Host-bwserp-contratacao", "x".repeat(43)),
+                        acesso.getCookie("__Host-bwserp-csrf-contratacao")))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(cobrancaStripe);
+        when(cobrancaStripe.contratarElements(token, fluxo))
+                .thenReturn(new ContratacaoDto.Checkout("segredo_sintetico", expiraEm));
+        mvc.perform(post(ContratacaoController.CHECKOUT).header("Origin", origem)
+                .header("X-CSRF-TOKEN", csrf).header(ContratacaoController.FLUXO, fluxo).cookie(restritos))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.clientSecret").value("segredo_sintetico"))
+                .andExpect(jsonPath("$.url").doesNotExist());
+
+        when(cobrancaStripe.consultarContratacao(token, fluxo)).thenReturn(new ContratacaoDto.Andamento(
+                EstadoContratacao.PROCESSANDO, List.of(AcaoContratacao.RECUPERAR_CHECKOUT)));
+        mvc.perform(get(ContratacaoController.ROTA).header(ContratacaoController.FLUXO, fluxo).cookie(restritos))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.estado").value("PROCESSANDO"))
+                .andExpect(jsonPath("$.clientSecret").doesNotExist());
+        mvc.perform(get("/api/v1/auth/me").cookie(restritos)).andExpect(status().isUnauthorized());
+
+        when(auth.trocarContratacao(token, fluxo)).thenReturn(null, loginSintetico());
+        mvc.perform(post(ContratacaoController.SESSAO).header("Origin", origem)
+                .header("X-CSRF-TOKEN", csrf).header(ContratacaoController.FLUXO, fluxo).cookie(restritos))
+                .andExpect(status().isAccepted()).andExpect(header().string("Retry-After", "2"))
+                .andExpect(header().doesNotExist("Set-Cookie"));
+        mvc.perform(post(ContratacaoController.SESSAO).header("Origin", origem)
+                .header("X-CSRF-TOKEN", csrf).header(ContratacaoController.FLUXO, fluxo).cookie(restritos))
+                .andExpect(status().isOk()).andExpect(cookie().maxAge("__Host-bwserp-contratacao", 0))
+                .andExpect(cookie().maxAge("__Host-bwserp-csrf-contratacao", 0))
+                .andExpect(cookie().httpOnly("__Host-bwserp-refresh", true))
+                .andExpect(header().exists("X-CSRF-TOKEN")).andExpect(jsonPath("$.accessToken").exists());
     }
 
     @Test

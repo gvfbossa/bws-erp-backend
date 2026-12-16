@@ -6,6 +6,7 @@ import static br.com.bossawebsolutions.bwserp.application.dto.StripeDados.PRECO_
 import br.com.bossawebsolutions.bwserp.application.dto.StripeDados;
 import br.com.bossawebsolutions.bwserp.application.exception.StripeIndisponivelException;
 import br.com.bossawebsolutions.bwserp.config.StripeConfig.Propriedades;
+import br.com.bossawebsolutions.bwserp.domain.enums.ModoCheckout;
 import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
 import com.stripe.StripeClient;
 import com.stripe.exception.SignatureVerificationException;
@@ -60,6 +61,10 @@ public class ClienteStripe {
 
     public boolean habilitado() {
         return propriedades.habilitado();
+    }
+
+    public boolean elementsHabilitado() {
+        return habilitado() && propriedades.urlElements() != null && !propriedades.urlElements().isBlank();
     }
 
     public boolean live() {
@@ -150,24 +155,36 @@ public class ClienteStripe {
 
     public StripeDados.Sessao criarSessao(UUID tentativa, UUID empresa, String cliente, String preco, String chave,
             Instant expiraEm) {
+        return criarSessao(tentativa, empresa, cliente, preco, chave, expiraEm, ModoCheckout.HOSPEDADO);
+    }
+
+    public StripeDados.Sessao criarSessao(UUID tentativa, UUID empresa, String cliente, String preco, String chave,
+            Instant expiraEm, ModoCheckout modo) {
         var params = SessionCreateParams.builder().setMode(SessionCreateParams.Mode.SUBSCRIPTION)
-                .setUiMode(SessionCreateParams.UiMode.HOSTED_PAGE)
                 .addAllowedPaymentMethodType(SessionCreateParams.AllowedPaymentMethodType.CARD)
                 .setCustomer(cliente).setClientReferenceId(tentativa.toString()).setExpiresAt(expiraEm.getEpochSecond())
-                .setSuccessUrl(propriedades.urlSucesso()).setCancelUrl(propriedades.urlCancelamento())
                 .setAllowPromotionCodes(false)
                 .setAdaptivePricing(SessionCreateParams.AdaptivePricing.builder().setEnabled(false).build())
                 .putMetadata(TENANT, empresa.toString()).putMetadata(TENTATIVA, tentativa.toString())
                 .setSubscriptionData(SessionCreateParams.SubscriptionData.builder()
                         .putMetadata(TENANT, empresa.toString()).putMetadata(TENTATIVA, tentativa.toString()).build())
                 .addLineItem(SessionCreateParams.LineItem.builder().setPrice(preco).setQuantity(1L).build())
-                .addExpand("line_items").build();
-        return sessao(chamar(() -> sdk.v1().checkout().sessions().create(params, idempotencia(chave))), preco);
+                .addExpand("line_items");
+        if (modo == ModoCheckout.ELEMENTS) {
+            exigir(elementsHabilitado());
+            params.setUiMode(SessionCreateParams.UiMode.ELEMENTS).setReturnUrl(propriedades.urlElements());
+        } else {
+            params.setUiMode(SessionCreateParams.UiMode.HOSTED_PAGE)
+                    .setSuccessUrl(propriedades.urlSucesso()).setCancelUrl(propriedades.urlCancelamento());
+        }
+        return sessao(chamar(() -> sdk.v1().checkout().sessions().create(params.build(), idempotencia(chave))), preco);
     }
 
     public StripeDados.Sessao consultarSessao(String id, String preco) {
         var params = SessionRetrieveParams.builder().addExpand("line_items").build();
-        return sessao(chamar(() -> sdk.v1().checkout().sessions().retrieve(id, params)), preco);
+        JsonNode objeto = chamar(() -> sdk.v1().checkout().sessions().retrieve(id, params));
+        exigir(id.equals(campo(objeto, "id")));
+        return sessao(objeto, preco);
     }
 
     public StripeDados.Sessao recuperarSessao(String cliente, UUID tentativa, String preco) {
@@ -375,8 +392,25 @@ public class ClienteStripe {
         exigir(preco == null || preco.equals(campo(precoStripe, "id")));
         validarPreco(precoStripe);
         exigir(linha.path("quantity").asLong(-1) == 1);
-        String url = "open".equals(tipo) ? urlHospedada(campo(objeto, "url"), "checkout.stripe.com") : null;
-        return new StripeDados.Sessao(id, tentativa, empresa, cliente, assinatura, campo(precoStripe, "id"), tipo, url, expira);
+        String modoRemoto = objeto.hasNonNull("ui_mode") ? campo(objeto, "ui_mode") : "hosted_page";
+        exigir(modoRemoto != null);
+        var modo = switch (modoRemoto) {
+            case "hosted_page" -> ModoCheckout.HOSPEDADO;
+            case "elements" -> ModoCheckout.ELEMENTS;
+            default -> throw new StripeIndisponivelException();
+        };
+        String url = null;
+        String clientSecret = null;
+        if ("open".equals(tipo)) {
+            if (modo == ModoCheckout.ELEMENTS) {
+                clientSecret = campo(objeto, "client_secret");
+                exigir(clientSecret != null && clientSecret.matches("[A-Za-z0-9_-]{1,1024}"));
+            } else {
+                url = urlHospedada(campo(objeto, "url"), "checkout.stripe.com");
+            }
+        }
+        return new StripeDados.Sessao(id, tentativa, empresa, cliente, assinatura, campo(precoStripe, "id"), tipo,
+                url, expira, modo, clientSecret);
     }
 
     private String validarCliente(JsonNode cliente, UUID empresa) {

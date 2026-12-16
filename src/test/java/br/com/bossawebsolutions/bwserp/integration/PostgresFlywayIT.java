@@ -45,10 +45,10 @@ class PostgresFlywayIT extends PostgresIntegrationTestSupport {
 
     @Test
     void migrationsAplicamNoBancoVazioReiniciamSemReaplicarEProibemClean() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("9");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("10");
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class))
-                .isEqualTo(9);
+                .isEqualTo(10);
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         assertThat(environment.getProperty("spring.flyway.clean-disabled", Boolean.class)).isTrue();
         assertThat(environment.getProperty("spring.jpa.open-in-view", Boolean.class)).isFalse();
@@ -221,9 +221,19 @@ class PostgresFlywayIT extends PostgresIntegrationTestSupport {
                     insert into refresh_token (id, empresa_id, created_at, updated_at, sessao_id, digest, geracao)
                     values (?, ?, now(), now(), ?, ?, 0)
                     """, UUID.randomUUID(), ativaV6, sessaoV6, AuthService.digest(refreshV6));
-            assertThat(configurarFlyway(url).load().migrate().migrations)
+            assertThat(configurarFlyway(url).target("9").load().migrate().migrations)
                     .extracting(migracao -> migracao.version)
                     .containsExactly("7", "8", "9");
+            UUID tentativaV9 = UUID.randomUUID();
+            legado.update("""
+                    insert into tentativa_checkout (id, assinatura_id, chave_idempotencia, estado)
+                    select ?, id, 'checkout-sintetico-v9', 'INCERTA' from assinatura where empresa_id = ?
+                    """, tentativaV9, pendenteV5);
+            assertThat(configurarFlyway(url).load().migrate().migrationsExecuted).isEqualTo(1);
+            assertThat(legado.queryForObject("select modo_checkout from tentativa_checkout where id = ?",
+                    String.class, tentativaV9)).isEqualTo("HOSPEDADO");
+            assertThat(legado.queryForObject("select digest_contratacao is null from sessao where id = ?",
+                    Boolean.class, sessaoV6)).isTrue();
             assertThat(legado.queryForList("""
                     select modalidade || ':' || situacao from assinatura where empresa_id in (?, ?)
                         and num_nonnulls(pago_ate, carencia_ate, ultima_fatura_valida, stripe_customer_id,

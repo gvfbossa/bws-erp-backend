@@ -1,6 +1,7 @@
 package br.com.bossawebsolutions.bwserp.domain.entity;
 
 import br.com.bossawebsolutions.bwserp.domain.enums.EstadoCheckout;
+import br.com.bossawebsolutions.bwserp.domain.enums.ModoCheckout;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -14,6 +15,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 @Entity
@@ -39,6 +41,10 @@ public class TentativaCheckout {
     @Column(nullable = false, length = 16)
     private EstadoCheckout estado;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, updatable = false, length = 16)
+    private ModoCheckout modoCheckout;
+
     @Column(updatable = false)
     private Instant iniciadaEm;
 
@@ -55,12 +61,13 @@ public class TentativaCheckout {
     protected TentativaCheckout() {
     }
 
-    public TentativaCheckout(Assinatura assinatura, Instant agora, boolean live, String preco) {
+    public TentativaCheckout(Assinatura assinatura, Instant agora, boolean live, String preco, ModoCheckout modo) {
         this.assinatura = assinatura;
         this.chaveIdempotencia = "bwserp-" + UUID.randomUUID();
         this.iniciadaEm = agora;
         this.stripeModoLive = live;
         this.stripePriceId = preco;
+        this.modoCheckout = Objects.requireNonNull(modo);
         this.estado = EstadoCheckout.INCERTA;
         this.proximaConsulta = agora;
     }
@@ -95,6 +102,14 @@ public class TentativaCheckout {
 
     public EstadoCheckout getEstado() {
         return estado;
+    }
+
+    public ModoCheckout getModoCheckout() {
+        return modoCheckout;
+    }
+
+    public boolean abertaEm(Instant agora) {
+        return estado == EstadoCheckout.ABERTA && agora.isBefore(expiraEm);
     }
 
     public boolean emProcessamento(Instant agora) {

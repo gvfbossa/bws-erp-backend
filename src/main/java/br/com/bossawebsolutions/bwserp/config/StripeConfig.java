@@ -32,7 +32,7 @@ public class StripeConfig {
     @ConfigurationProperties("bwserp.stripe")
     public record Propriedades(boolean habilitado, String ambiente, String chave, String segredoWebhook,
             String preco, String configuracaoPortal, String urlSucesso, String urlCancelamento, String urlPortal,
-            int timeoutConexaoMs, int timeoutLeituraMs) {
+            String urlElements, int timeoutConexaoMs, int timeoutLeituraMs) {
 
         public Propriedades {
             if (habilitado) {
@@ -44,6 +44,7 @@ public class StripeConfig {
                         || !formato(preco, "price_[A-Za-z0-9]+")
                         || !formato(configuracaoPortal, "bpc_[A-Za-z0-9]+")
                         || !urlValida(urlSucesso) || !urlValida(urlCancelamento) || !urlValida(urlPortal)
+                        || (urlElements != null && !urlElements.isBlank() && !urlValida(urlElements))
                         || timeoutConexaoMs < 100 || timeoutConexaoMs > 10000
                         || timeoutLeituraMs < 100 || timeoutLeituraMs > 10000) {
                     throw new IllegalStateException("Configuração de cobrança Stripe inválida.");
