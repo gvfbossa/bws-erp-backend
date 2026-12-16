@@ -29,6 +29,9 @@ if [[ -n "$run_dir" ]]; then
         "$project/target/f052-external")
             testes=PostgresStripeIT,PostgresAssinaturasIT,PostgresFlywayIT,PostgresContasPublicasIT,PostgresMultiempresaIT
             ;;
+        "$project/target/f055-external")
+            testes=
+            ;;
         *) fail 'Diretório de homologação inválido.' ;;
     esac
     state="$run_dir/active"
@@ -37,6 +40,46 @@ if [[ -n "$run_dir" ]]; then
 fi
 
 case "${1:-}" in
+    integrada)
+        [[ $# == 1 ]] || fail 'Uso: bash HOMOLOGAR_POSTGRES_F041A.sh integrada'
+        frontend=$(realpath "$project/../../frontend/bws-erp")
+        unset DOCKER_CONTEXT
+        export DOCKER_HOST="${DOCKER_HOST:-unix:///var/run/docker.sock}"
+        [[ "$DOCKER_HOST" == unix:///* ]] || fail 'O gate integrado requer um socket Docker local.'
+        docker image inspect postgres:17.12 --format '{{.Id}}' >/dev/null
+        mkdir -p "$project/target/f055-external"
+        run_dir=$(mktemp -d "$project/target/f055-external/run.XXXXXXXX")
+        encerrar_integrada() {
+            if [[ -n "${frontend_pid:-}" ]]; then
+                kill "$frontend_pid" 2>/dev/null || true
+                wait "$frontend_pid" 2>/dev/null || true
+            fi
+            if [[ -d "$run_dir/active" ]]; then
+                if ! bash "$project/HOMOLOGAR_POSTGRES_F041A.sh" stop "$run_dir"; then
+                    for file in connection.properties connection.pending docker.env; do
+                        rm -f -- "$run_dir/active/$file"
+                    done
+                    fail "Limpeza pendente. Quando o Docker local voltar, execute: bash HOMOLOGAR_POSTGRES_F041A.sh stop '$run_dir'"
+                fi
+            fi
+        }
+        trap encerrar_integrada EXIT
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
+        printf '%s\n' '<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"/>' > "$run_dir/settings.xml"
+        bash "$project/HOMOLOGAR_POSTGRES_F041A.sh" package "$run_dir"
+        bash "$project/HOMOLOGAR_POSTGRES_F041A.sh" start "$run_dir"
+        bash "$frontend/scripts/homologar-auth-041b.sh" "$run_dir/active/connection.properties" \
+            "$run_dir/build/target/bwserp-backend-0.1.0-SNAPSHOT.jar" --integrada-055 &
+        frontend_pid=$!
+        status=0
+        wait "$frontend_pid" || status=$?
+        frontend_pid=
+        (( status == 0 )) || exit "$status"
+        encerrar_integrada
+        trap - EXIT
+        printf '%s\n' 'Gate integrado 05.5 concluído e PostgreSQL descartado.'
+        ;;
     multiempresa|contas-publicas|assinaturas|stripe)
         [[ -z "$run_dir" ]] || fail 'O gate gera seu próprio diretório.'
         case "$1" in
@@ -129,8 +172,18 @@ pending.unlink()
 print(f'PostgreSQL descartável pronto em loopback, porta {port}; credenciais não exibidas.')
 PY
         ;;
-    test)
-        [[ -f "$state/connection.properties" ]] || fail 'Executar start primeiro.'
+    test|package)
+        connection=()
+        if [[ "$1" == test ]]; then
+            [[ -n "$testes" ]] || fail 'Use o gate integrada para este diretório.'
+            [[ -f "$state/connection.properties" ]] || fail 'Executar start primeiro.'
+            connection=(--ro-bind "$state/connection.properties" /integration.properties
+                --setenv BWSERP_IT_EXTERNAL_CONFIG /integration.properties)
+            goals=(-Dtest="$testes" test)
+        else
+            [[ "$(dirname -- "$run_dir")" == "$project/target/f055-external" ]] || fail 'Diretório 05.5 inválido.'
+            goals=(-Dmaven.test.skip=true package)
+        fi
         cache_path="${BWSERP_IT_M2_CACHE:-$HOME/.m2/repository}"
         mkdir -p "$build"
         [[ -f "$settings" ]] || fail 'Settings sintéticos ausentes.'
@@ -142,12 +195,11 @@ PY
             --proc /proc --dev /dev --tmpfs /tmp --dir /home/build \
             --bind "$build" /work --ro-bind "$cache_path" /m2 \
             --ro-bind "$project/pom.xml" /work/pom.xml --ro-bind "$project/src" /work/src \
-            --ro-bind "$state/connection.properties" /integration.properties \
             --clearenv --setenv HOME /home/build --setenv USER build \
-            --setenv BWSERP_IT_EXTERNAL_CONFIG /integration.properties \
+            "${connection[@]}" \
             --setenv JAVA_HOME /usr/lib/jvm/java-21-openjdk-amd64 --setenv PATH /usr/bin:/bin --chdir /work \
             /usr/share/maven/bin/mvn -o -gs /etc/maven/settings.xml -s /etc/maven/settings.xml \
-            -Dmaven.repo.local=/m2 -Dstyle.color=never -Dtest="$testes" test
+            -Dmaven.repo.local=/m2 -Dstyle.color=never "${goals[@]}"
         ;;
     diagnose)
         python3 - "$state" <<'PYDIAG'
@@ -209,5 +261,5 @@ PYDIAG
         rmdir -- "$state"
         printf '%s\n' 'Container exclusivo encerrado; storage tmpfs descartado. Nenhum volume removido.'
         ;;
-    *) fail 'Uso: bash HOMOLOGAR_POSTGRES_F041A.sh multiempresa|contas-publicas|assinaturas|stripe|start|test|diagnose|stop' ;;
+    *) fail 'Uso: bash HOMOLOGAR_POSTGRES_F041A.sh integrada|multiempresa|contas-publicas|assinaturas|stripe|start|test|diagnose|stop' ;;
 esac

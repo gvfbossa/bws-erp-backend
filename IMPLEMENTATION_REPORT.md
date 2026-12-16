@@ -1,5 +1,23 @@
 # BWS ERP — relatório incremental da Fase 1
 
+## Fase 05 — Bloco 05.5 — homologação integrada local aprovada
+
+O gate Maven offline, em cópia temporária com Java 21, passou em build limpo
+com 481 testes, zero falhas, erros ou ignorados. A primeira execução teve
+uma falha na fixture de prazo do webhook Stripe. O cenário agora usa relógio
+fixado no instante usado na assinatura dos eventos. Os quatro testes de
+`ClienteStripeTest` passaram no gate direcionado. A correção ficou no teste.
+
+No frontend passaram typecheck, lint, 388 testes unitários e build de produção.
+O operador informou `BUILD SUCCESS` no gate PostgreSQL externo `stripe`, com
+Stripe simulado e sem contagens informadas. Também confirmou a aprovação de
+`bash HOMOLOGAR_POSTGRES_F041A.sh integrada` com backend `BUILD SUCCESS`,
+frontend de 498,78 kB iniciais e Playwright `1 passed (3.1m)`. O PostgreSQL
+descartável usou a porta 32793 e foi removido sem remoção de volumes.
+A jornada usou Stripe desabilitado. A homologação real em ambiente de testes
+e os gates pré-comerciais seguem pendentes.
+[Relatório do Bloco 05.5](RELATORIO_FASE_05_BLOCO_05.md).
+
 ## Fase 05 — Bloco 05.2 — cobrança Stripe
 
 Foram acrescentados Checkout, Customer Portal, recepção durável de webhooks,

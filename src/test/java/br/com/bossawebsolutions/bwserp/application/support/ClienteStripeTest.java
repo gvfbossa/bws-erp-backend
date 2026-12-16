@@ -23,6 +23,7 @@ import com.stripe.param.checkout.SessionCreateParams;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -48,28 +49,31 @@ class ClienteStripeTest {
 
     @Test
     void verificaBytesOriginaisERejeitaAssinaturaAmbienteEscopoEPrazoInvalidos() throws Exception {
-        long agora = Instant.now().getEpochSecond();
+        Clock relogio = Clock.fixed(Instant.now(), ZoneOffset.UTC);
+        var verificador = new ClienteStripe(
+                propriedades("sk_test_sintetico"), JsonMapper.builder().build(), Optional.of(sdk), relogio);
+        long agora = relogio.instant().getEpochSecond();
         String assinatura = assinar(EVENTO, agora);
-        assertThat(stripe.verificarEvento(bytes(EVENTO), assinatura))
+        assertThat(verificador.verificarEvento(bytes(EVENTO), assinatura))
                 .isEqualTo(new StripeDados.Evento("evt_teste", "invoice.paid", "in_teste"));
-        assertThatThrownBy(() -> stripe.verificarEvento(bytes(EVENTO.strip()), assinatura))
+        assertThatThrownBy(() -> verificador.verificarEvento(bytes(EVENTO.strip()), assinatura))
                 .isInstanceOf(RegraException.class);
-        assertThatThrownBy(() -> stripe.verificarEvento(bytes(EVENTO), "t=" + agora + ",v1"))
+        assertThatThrownBy(() -> verificador.verificarEvento(bytes(EVENTO), "t=" + agora + ",v1"))
                 .isInstanceOf(RegraException.class);
 
         String producao = EVENTO.replace("false", "true");
         String assinaturaProducao = assinar(producao, agora);
-        assertThatThrownBy(() -> stripe.verificarEvento(bytes(producao), assinaturaProducao))
+        assertThatThrownBy(() -> verificador.verificarEvento(bytes(producao), assinaturaProducao))
                 .isInstanceOf(RegraException.class);
 
         String conectada = EVENTO.replace("\"data\"", "\"account\":\"acct_sintetica\",\"data\"");
         String assinaturaConectada = assinar(conectada, agora);
-        assertThatThrownBy(() -> stripe.verificarEvento(bytes(conectada), assinaturaConectada))
+        assertThatThrownBy(() -> verificador.verificarEvento(bytes(conectada), assinaturaConectada))
                 .isInstanceOf(RegraException.class);
 
         for (long instante : new long[]{agora - 301, agora + 301}) {
             String foraDoPrazo = assinar(EVENTO, instante);
-            assertThatThrownBy(() -> stripe.verificarEvento(bytes(EVENTO), foraDoPrazo))
+            assertThatThrownBy(() -> verificador.verificarEvento(bytes(EVENTO), foraDoPrazo))
                     .isInstanceOf(RegraException.class);
         }
     }
