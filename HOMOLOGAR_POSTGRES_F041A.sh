@@ -29,7 +29,12 @@ if [[ -n "$run_dir" ]]; then
         "$project/target/f052-external")
             testes=PostgresStripeIT,PostgresAssinaturasIT,PostgresFlywayIT,PostgresContasPublicasIT,PostgresMultiempresaIT
             ;;
-        "$project/target/f055-external")
+        "$project/target/f056-cycle-external")
+            testes=PostgresCicloStripeF056IT,PostgresStripeIT,PostgresAssinaturasIT
+            unset DOCKER_CONTEXT
+            export DOCKER_HOST=unix:///var/run/docker.sock DOCKER_CONFIG="$run_dir/docker-config"
+            ;;
+        "$project/target/f055-external"|"$project/target/f056-external")
             testes=
             ;;
         *) fail 'Diretório de homologação inválido.' ;;
@@ -40,6 +45,67 @@ if [[ -n "$run_dir" ]]; then
 fi
 
 case "${1:-}" in
+    ciclo-stripe-f056)
+        [[ $# == 1 ]] || fail 'Uso: bash HOMOLOGAR_POSTGRES_F041A.sh ciclo-stripe-f056'
+        run_parent="$project/target/f056-cycle-external"
+        mkdir -p "$run_parent"
+        run_dir=$(mktemp -d "$run_parent/run.XXXXXXXX")
+        unset DOCKER_CONTEXT
+        export DOCKER_HOST=unix:///var/run/docker.sock DOCKER_CONFIG="$run_dir/docker-config"
+        encerrar_ciclo_f056() {
+            local resultado=$?
+            trap - EXIT
+            if [[ -d "$run_dir/active" ]]; then
+                if ! bash "$project/HOMOLOGAR_POSTGRES_F041A.sh" stop "$run_dir" >/dev/null 2>&1; then
+                    for file in connection.properties connection.pending docker.env; do
+                        rm -f -- "$run_dir/active/$file"
+                    done
+                    if [[ -d "$run_dir/build" ]]; then
+                        find "$run_dir/build" -depth -delete
+                    fi
+                    find "$run_dir" -maxdepth 1 -type f -name 'diagnostico-*.txt' -delete
+                    fail "Limpeza pendente. No Docker local execute: bash HOMOLOGAR_POSTGRES_F041A.sh stop '$run_dir'"
+                fi
+                printf '%s\n' 'PostgreSQL descartado. Nenhum volume removido.'
+            fi
+            find "$run_dir" -depth -delete
+            exit "$resultado"
+        }
+        trap encerrar_ciclo_f056 EXIT
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
+        mkdir "$DOCKER_CONFIG"
+        docker image inspect postgres:17.12 --format '{{.Id}}' >/dev/null 2>&1 \
+            || fail 'Docker local ou imagem descartável postgres:17.12 indisponível.'
+        printf '%s\n' '<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"/>' > "$run_dir/settings.xml"
+        bash "$project/HOMOLOGAR_POSTGRES_F041A.sh" start "$run_dir" >/dev/null 2>&1 \
+            || fail 'PostgreSQL descartável 05.6 não ficou pronto.'
+        printf '%s\n' 'Executando PostgreSQL 17 com provedor simulado no gate opt-in 05.6.'
+        status=0
+        bash "$project/HOMOLOGAR_POSTGRES_F041A.sh" test "$run_dir" >/dev/null 2>&1 || status=$?
+        python3 - "$run_dir/build/target/surefire-reports" "$status" <<'PYF056'
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as xml
+
+reports = Path(sys.argv[1])
+failed = sys.argv[2] != '0'
+for suite in ('PostgresCicloStripeF056IT', 'PostgresStripeIT', 'PostgresAssinaturasIT'):
+    try:
+        report = reports / f'TEST-br.com.bossawebsolutions.bwserp.integration.{suite}.xml'
+        data = xml.parse(report).getroot().attrib
+        total, failures, errors, skipped = (int(data[key]) for key in ('tests', 'failures', 'errors', 'skipped'))
+        if min(total, failures, errors, skipped) < 0:
+            raise ValueError()
+    except (OSError, xml.ParseError, KeyError, ValueError):
+        print(f'{suite}: resultado indisponível.')
+        failed = True
+        continue
+    print(f'{suite}: {total} testes, {failures} falhas, {errors} erros, {skipped} ignorados.')
+    failed |= total == 0 or bool(failures or errors or skipped)
+raise SystemExit(failed)
+PYF056
+        ;;
     integrada)
         [[ $# == 1 ]] || fail 'Uso: bash HOMOLOGAR_POSTGRES_F041A.sh integrada'
         frontend=$(realpath "$project/../../frontend/bws-erp")
@@ -179,9 +245,15 @@ PY
             [[ -f "$state/connection.properties" ]] || fail 'Executar start primeiro.'
             connection=(--ro-bind "$state/connection.properties" /integration.properties
                 --setenv BWSERP_IT_EXTERNAL_CONFIG /integration.properties)
+            if [[ "$(dirname -- "$run_dir")" == "$project/target/f056-cycle-external" ]]; then
+                connection+=(--setenv BWSERP_F056_INTEGRACAO simulado)
+            fi
             goals=(-Dtest="$testes" test)
         else
-            [[ "$(dirname -- "$run_dir")" == "$project/target/f055-external" ]] || fail 'Diretório 05.5 inválido.'
+            case "$(dirname -- "$run_dir")" in
+                "$project/target/f055-external"|"$project/target/f056-external") ;;
+                *) fail 'Diretório de empacotamento inválido.' ;;
+            esac
             goals=(-Dmaven.test.skip=true package)
         fi
         cache_path="${BWSERP_IT_M2_CACHE:-$HOME/.m2/repository}"
@@ -261,5 +333,5 @@ PYDIAG
         rmdir -- "$state"
         printf '%s\n' 'Container exclusivo encerrado; storage tmpfs descartado. Nenhum volume removido.'
         ;;
-    *) fail 'Uso: bash HOMOLOGAR_POSTGRES_F041A.sh integrada|multiempresa|contas-publicas|assinaturas|stripe|start|test|diagnose|stop' ;;
+    *) fail 'Uso: bash HOMOLOGAR_POSTGRES_F041A.sh integrada|ciclo-stripe-f056|multiempresa|contas-publicas|assinaturas|stripe|start|test|diagnose|stop' ;;
 esac

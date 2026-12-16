@@ -49,7 +49,7 @@ class CheckoutServiceTest {
     private final Clock clock = mock(Clock.class);
     private final PlatformTransactionManager transacoes = mock(PlatformTransactionManager.class);
     private final CheckoutService checkout = new CheckoutService(assinaturas, tentativas, mock(PlataformaService.class),
-            stripe, clock, transacoes);
+            stripe, clock, clock, transacoes);
     private final Empresa empresa = new Empresa("Empresa sintética");
     private final Operador admin = new Operador(UUID.randomUUID(), empresa.getId(), Perfil.ADMIN);
     private final Assinatura assinatura = Assinatura.pendente(empresa);

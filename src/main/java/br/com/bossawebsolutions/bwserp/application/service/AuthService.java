@@ -22,6 +22,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
@@ -41,19 +42,22 @@ public class AuthService {
     private final JwtEncoder jwt;
     private final UsuarioMapper mapper;
     private final Clock clock;
+    private final Clock relogioVigencia;
     private final SessaoRepository sessoes;
     private final RefreshTokenRepository tokens;
     private final SecureRandom random = new SecureRandom();
     private final String dummy;
 
     public AuthService(UsuarioRepository repo, PasswordEncoder encoder, JwtEncoder jwt, UsuarioMapper mapper,
-            Clock clock, SessaoRepository sessoes, RefreshTokenRepository tokens,
+            Clock clock, @Qualifier("relogioVigencia") Clock relogioVigencia,
+            SessaoRepository sessoes, RefreshTokenRepository tokens,
             AssinaturaRepository assinaturas) {
         this.repo = repo;
         this.encoder = encoder;
         this.jwt = jwt;
         this.mapper = mapper;
         this.clock = clock;
+        this.relogioVigencia = relogioVigencia;
         this.sessoes = sessoes;
         this.tokens = tokens;
         this.assinaturas = assinaturas;
@@ -64,8 +68,9 @@ public class AuthService {
     public SessaoEmitida login(UsuariosDto.Login d) {
         var usuario = validarCredenciais(d);
         var agora = clock.instant();
+        var vigencia = relogioVigencia.instant();
         var assinatura = assinaturas.findByEmpresaId(usuario.getEmpresaId())
-                .filter(a -> a.elegivel(agora)).orElseThrow(AuthService::credenciaisInvalidas);
+                .filter(a -> a.elegivel(vigencia)).orElseThrow(AuthService::credenciaisInvalidas);
         var sessao = sessoes.save(Sessao.comercial(usuario.getEmpresaId(), usuario.getId(), agora,
                 assinatura.getGeracaoAcesso()));
         return emitir(usuario, sessao, agora);
@@ -78,8 +83,9 @@ public class AuthService {
         if (usuario.getPerfil() != Perfil.ADMIN) {
             throw credenciaisInvalidas();
         }
+        var vigencia = relogioVigencia.instant();
         var assinatura = assinaturas.findByEmpresaId(usuario.getEmpresaId())
-                .filter(a -> a.permiteCobranca(agora)).orElseThrow(AuthService::credenciaisInvalidas);
+                .filter(a -> a.permiteCobranca(vigencia)).orElseThrow(AuthService::credenciaisInvalidas);
         var sessao = sessoes.save(Sessao.cobranca(usuario.getEmpresaId(), usuario.getId(), agora,
                 assinatura.getGeracaoAcesso()));
         return new UsuariosDto.TokenCobranca(emitirBearer(usuario, sessao, agora, true, 300), 300);
@@ -114,7 +120,7 @@ public class AuthService {
             throw naoAutenticado();
         }
         var usuario = repo.findByIdAndEmpresaId(sessao.getUsuarioId(), sessao.getEmpresaId()).orElseThrow(AuthService::naoAutenticado);
-        if (!acessoValido(usuario, sessao, agora, false)) {
+        if (!acessoValido(usuario, sessao, false)) {
             sessao.revogar(agora);
             throw naoAutenticado();
         }
@@ -162,7 +168,7 @@ public class AuthService {
         var usuario = repo.bloquearIdentidade(usuarioId).orElseThrow(AuthService::naoAutenticado);
         var sessao = sessoes.bloquear(sessaoId, usuario.getEmpresaId(), usuarioId).orElseThrow(AuthService::naoAutenticado);
         var agora = clock.instant();
-        if (!sessao.valida(agora) || !acessoValido(usuario, sessao, agora, cobranca)) {
+        if (!sessao.valida(agora) || !acessoValido(usuario, sessao, cobranca)) {
             sessao.revogar(agora);
             throw naoAutenticado();
         }
@@ -170,13 +176,14 @@ public class AuthService {
         return usuario;
     }
 
-    private boolean acessoValido(Usuario usuario, Sessao sessao, Instant agora, boolean cobranca) {
+    private boolean acessoValido(Usuario usuario, Sessao sessao, boolean cobranca) {
         if (!usuario.isAtivo() || (cobranca && usuario.getPerfil() != Perfil.ADMIN)) {
             return false;
         }
+        Instant vigencia = relogioVigencia.instant();
         return assinaturas.findByEmpresaId(usuario.getEmpresaId())
                 .filter(a -> sessao.correspondeAoAcesso(cobranca, a.getGeracaoAcesso()))
-                .map(a -> cobranca ? a.permiteCobranca(agora) : a.elegivel(agora))
+                .map(a -> cobranca ? a.permiteCobranca(vigencia) : a.elegivel(vigencia))
                 .orElse(false);
     }
 

@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import br.com.bossawebsolutions.bwserp.application.dto.UsuariosDto;
 import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoException;
 import br.com.bossawebsolutions.bwserp.application.mapper.UsuarioMapper;
+import br.com.bossawebsolutions.bwserp.application.support.RelogioVigenciaTeste;
 import br.com.bossawebsolutions.bwserp.domain.entity.Assinatura;
 import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
 import br.com.bossawebsolutions.bwserp.domain.entity.EnderecoCadastral;
@@ -20,6 +21,7 @@ import br.com.bossawebsolutions.bwserp.domain.repository.SessaoRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import br.com.bossawebsolutions.bwserp.domain.support.EntidadesFixture;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
@@ -48,7 +50,7 @@ class AuthServiceTest {
 
     AssinaturaRepository empresas = mock(AssinaturaRepository.class);
 
-    AuthService service = new AuthService(repo, encoder, jwt, Mappers.getMapper(UsuarioMapper.class), clock,
+    AuthService service = new AuthService(repo, encoder, jwt, Mappers.getMapper(UsuarioMapper.class), clock, clock,
             sessoes, tokens, empresas);
 
     @org.junit.jupiter.api.BeforeEach
@@ -219,6 +221,69 @@ class AuthServiceTest {
         assinatura.concederVip(clock.instant(), null);
         assertThatThrownBy(() -> service.autenticarCobranca(admin.getId(), sessao.getId()))
                 .isInstanceOf(AutenticacaoException.class);
+    }
+
+    @Test
+    void limiteDaCarenciaBloqueiaCoberturaComBearerERefreshAindaValidosNoRelogioDeSeguranca() {
+        Instant agora = clock.instant();
+        Instant fimPago = agora.plus(Duration.ofDays(31));
+        Instant fimCarencia = fimPago.plus(Duration.ofHours(72));
+        var vigencia = new RelogioVigenciaTeste(agora);
+        var autenticacao = new AuthService(repo, encoder, jwt, Mappers.getMapper(UsuarioMapper.class), clock,
+                vigencia, sessoes, tokens, empresas);
+        var empresa = Empresa.aguardandoAtivacao("Cliente sintético", null, null,
+                new EnderecoCadastral("01000000", "Rua Sintética", "1", null, "Bairro", "Cidade", "SP"));
+        var assinatura = Assinatura.pendente(empresa);
+        assinatura.vincularClienteStripe("cus_teste", false);
+        assinatura.vincularAssinaturaStripe("sub_teste", "price_teste", agora);
+        assinatura.aplicarCicloStripe("in_teste", fimPago, false, null, null, false, agora);
+        assinatura.aplicarCicloStripe(null, null, true, null, fimPago.plusSeconds(1), true, fimPago.plusSeconds(1));
+        assertThat(assinatura.getCarenciaAte()).isEqualTo(fimCarencia);
+
+        var admin = new Usuario(empresa.getId(), "Admin sintético", "admin@example.invalid", "hash-sintetico",
+                Perfil.ADMIN, null);
+        var dados = new UsuariosDto.Login(admin.getEmail(), "senha-sintetica");
+        var bearer = Sessao.comercial(empresa.getId(), admin.getId(), agora, assinatura.getGeracaoAcesso());
+        var sessaoRefresh = Sessao.comercial(empresa.getId(), admin.getId(), agora, assinatura.getGeracaoAcesso());
+        String bruto = "a".repeat(43);
+        String digest = AuthService.digest(bruto);
+        var registro = new RefreshToken(sessaoRefresh, digest, agora);
+        when(repo.bloquearPorEmail(admin.getEmail())).thenReturn(Optional.of(admin));
+        when(repo.bloquearIdentidade(admin.getId())).thenReturn(Optional.of(admin));
+        when(repo.findByIdAndEmpresaId(admin.getId(), empresa.getId())).thenReturn(Optional.of(admin));
+        when(empresas.findByEmpresaId(empresa.getId())).thenReturn(Optional.of(assinatura));
+        when(encoder.matches(dados.senha(), admin.getSenhaHash())).thenReturn(true);
+        when(sessoes.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(sessoes.bloquear(bearer.getId(), empresa.getId(), admin.getId())).thenReturn(Optional.of(bearer));
+        when(sessoes.bloquear(sessaoRefresh.getId(), empresa.getId(), admin.getId()))
+                .thenReturn(Optional.of(sessaoRefresh));
+        when(sessoes.usuarioDaSessao(sessaoRefresh.getId())).thenReturn(Optional.of(admin.getId()));
+        when(tokens.sessaoDoToken(digest)).thenReturn(Optional.of(sessaoRefresh.getId()));
+        when(tokens.findByDigestAndEmpresaId(digest, empresa.getId())).thenReturn(Optional.of(registro));
+        when(jwt.encode(any())).thenAnswer(i -> {
+            JwtEncoderParameters parametros = i.getArgument(0);
+            var claims = parametros.getClaims();
+            long duracao = Boolean.TRUE.equals(claims.getClaims().get("cobranca")) ? 300 : 900;
+            assertThat(claims.getIssuedAt()).isEqualTo(agora);
+            assertThat(claims.getExpiresAt()).isEqualTo(agora.plusSeconds(duracao));
+            return Jwt.withTokenValue("token-sintetico").header("alg", "HS256").subject(admin.getId().toString()).build();
+        });
+
+        vigencia.avancarPara(fimCarencia.minusSeconds(1));
+        assertThat(autenticacao.login(dados).token().expiresIn()).isEqualTo(900);
+        assertThat(autenticacao.autenticar(admin.getId(), bearer.getId())).isSameAs(admin);
+        assertThatThrownBy(() -> autenticacao.loginCobranca(dados)).isInstanceOf(AutenticacaoException.class);
+
+        vigencia.avancarPara(fimCarencia);
+        assertThat(bearer.valida(agora)).isTrue();
+        assertThat(sessaoRefresh.valida(agora)).isTrue();
+        assertThatThrownBy(() -> autenticacao.login(dados)).isInstanceOf(AutenticacaoException.class);
+        assertThatThrownBy(() -> autenticacao.autenticar(admin.getId(), bearer.getId()))
+                .isInstanceOf(AutenticacaoException.class);
+        assertThatThrownBy(() -> autenticacao.refresh(bruto)).isInstanceOf(AutenticacaoException.class);
+        assertThat(bearer.getRevogadaEm()).isEqualTo(agora);
+        assertThat(sessaoRefresh.getRevogadaEm()).isEqualTo(agora);
+        assertThat(autenticacao.loginCobranca(dados).expiresIn()).isEqualTo(300);
     }
 
     @Test

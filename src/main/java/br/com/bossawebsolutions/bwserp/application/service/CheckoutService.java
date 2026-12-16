@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -31,15 +32,18 @@ public class CheckoutService {
     private final PlataformaService plataforma;
     private final ClienteStripe stripe;
     private final Clock clock;
+    private final Clock relogioVigencia;
     private final TransactionTemplate tx;
 
     public CheckoutService(AssinaturaRepository assinaturas, TentativaCheckoutRepository tentativas,
-            PlataformaService plataforma, ClienteStripe stripe, Clock clock, PlatformTransactionManager transacoes) {
+            PlataformaService plataforma, ClienteStripe stripe, Clock clock,
+            @Qualifier("relogioVigencia") Clock relogioVigencia, PlatformTransactionManager transacoes) {
         this.assinaturas = assinaturas;
         this.tentativas = tentativas;
         this.plataforma = plataforma;
         this.stripe = stripe;
         this.clock = clock;
+        this.relogioVigencia = relogioVigencia;
         this.tx = new TransactionTemplate(transacoes);
     }
 
@@ -96,7 +100,8 @@ public class CheckoutService {
     private Reserva reservar(UUID empresaId, boolean solicitada) {
         var assinatura = assinaturas.bloquear(empresaId).orElseThrow(RegraException::ausente);
         Instant agora = clock.instant();
-        if (!assinatura.permiteCheckout(agora)
+        Instant vigencia = relogioVigencia.instant();
+        if (!assinatura.permiteCheckout(vigencia)
                 || (assinatura.getStripeModoLive() != null && assinatura.getStripeModoLive() != stripe.live())) {
             if (solicitada) {
                 throw RegraException.conflito("CHECKOUT_INCOMPATIVEL", "A assinatura atual impede a contratação.");
@@ -110,8 +115,8 @@ public class CheckoutService {
             if (!solicitada) {
                 return null;
             }
-            plataforma.registrarExpiracao(assinatura, agora);
-            assinatura.iniciarContratacao(agora);
+            plataforma.registrarExpiracao(assinatura, vigencia);
+            assinatura.iniciarContratacao(vigencia);
             tentativa = tentativas.save(new TentativaCheckout(assinatura, agora, stripe.live(), stripe.preco()));
         }
         if (tentativa.emProcessamento(agora) || !Objects.equals(tentativa.getStripeModoLive(), stripe.live())) {
@@ -197,7 +202,8 @@ public class CheckoutService {
 
     private boolean aplicarSessao(Assinatura assinatura, TentativaCheckout tentativa, StripeDados.Sessao sessao) {
         Instant agora = clock.instant();
-        if (!assinatura.permiteCheckout(agora) || !Objects.equals(tentativa.getStripeModoLive(), stripe.live())
+        Instant vigencia = relogioVigencia.instant();
+        if (!assinatura.permiteCheckout(vigencia) || !Objects.equals(tentativa.getStripeModoLive(), stripe.live())
                 || !Objects.equals(assinatura.getStripeModoLive(), stripe.live())
                 || !tentativa.getId().equals(sessao.tentativa()) || !assinatura.getEmpresa().getId().equals(sessao.empresa())
                 || !Objects.equals(assinatura.getStripeCustomerId(), sessao.cliente())
@@ -210,7 +216,7 @@ public class CheckoutService {
             case "open" -> tentativa.registrarSessao(sessao.id(), sessao.expiraEm(), agora);
             case "expired" -> {
                 if (sessao.assinatura() != null) {
-                    assinatura.vincularAssinaturaStripe(sessao.assinatura(), sessao.preco(), agora);
+                    assinatura.vincularAssinaturaStripe(sessao.assinatura(), sessao.preco(), vigencia);
                 }
                 tentativa.encerrar(sessao.id(), sessao.assinatura(), sessao.expiraEm());
             }
@@ -219,7 +225,7 @@ public class CheckoutService {
                     tentativa.reagendar(agora);
                     return false;
                 }
-                assinatura.vincularAssinaturaStripe(sessao.assinatura(), sessao.preco(), agora);
+                assinatura.vincularAssinaturaStripe(sessao.assinatura(), sessao.preco(), vigencia);
                 tentativa.encerrar(sessao.id(), sessao.assinatura(), sessao.expiraEm());
             }
             default -> {

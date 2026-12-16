@@ -13,11 +13,12 @@ import br.com.bossawebsolutions.bwserp.application.service.AuthService;
 import br.com.bossawebsolutions.bwserp.application.service.UsuarioService;
 import br.com.bossawebsolutions.bwserp.config.JsonConfig;
 import br.com.bossawebsolutions.bwserp.config.SegurancaConfig;
+import br.com.bossawebsolutions.bwserp.config.StripeConfig;
+import br.com.bossawebsolutions.bwserp.domain.entity.Assinatura;
+import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
 import br.com.bossawebsolutions.bwserp.domain.entity.Sessao;
 import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
-import br.com.bossawebsolutions.bwserp.domain.entity.Assinatura;
-import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
 import br.com.bossawebsolutions.bwserp.domain.repository.AssinaturaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.RefreshTokenRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.SessaoRepository;
@@ -55,8 +56,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(controllers = { AuthController.class, UsuariosController.class })
-@Import({ AuthService.class, AuthCookieFilter.class, SegurancaConfig.class, JsonConfig.class, LoginLimiter.class, UsuarioService.class, Erros.class,
-        ErrosSeguranca.class, JwtSubjectMvcTest.Mapeamento.class })
+@Import({ AuthService.class, AuthCookieFilter.class, SegurancaConfig.class, StripeConfig.class, JsonConfig.class,
+        LoginLimiter.class, UsuarioService.class, Erros.class, ErrosSeguranca.class, JwtSubjectMvcTest.Mapeamento.class })
 @TestPropertySource(properties = "bwserp.jwt-secret=QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU2Nzg=")
 @MockitoBean(types = { UsuarioRepository.class, SessaoRepository.class, RefreshTokenRepository.class, AssinaturaRepository.class })
 class JwtSubjectMvcTest {

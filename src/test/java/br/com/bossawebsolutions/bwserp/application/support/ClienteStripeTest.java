@@ -3,6 +3,7 @@ package br.com.bossawebsolutions.bwserp.application.support;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
@@ -10,16 +11,22 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import br.com.bossawebsolutions.bwserp.application.dto.StripeDados;
+import br.com.bossawebsolutions.bwserp.application.exception.StripeIndisponivelException;
 import br.com.bossawebsolutions.bwserp.config.StripeConfig.Propriedades;
 import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
 import com.stripe.StripeClient;
+import com.stripe.model.Customer;
+import com.stripe.model.StripeSearchResult;
 import com.stripe.model.checkout.Session;
+import com.stripe.net.ApiResource.RequestMethod;
 import com.stripe.net.HttpHeaders;
 import com.stripe.net.RequestOptions;
 import com.stripe.net.StripeResponse;
+import com.stripe.net.StripeResponseGetter;
 import com.stripe.param.InvoiceListParams;
 import com.stripe.param.InvoiceRetrieveParams;
 import com.stripe.param.checkout.SessionCreateParams;
+import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -85,6 +92,45 @@ class ClienteStripeTest {
         String irrelevante = EVENTO.replace("invoice.paid", "customer.updated");
         assertThat(stripe.verificarEvento(bytes(irrelevante), assinar(irrelevante, Instant.now().getEpochSecond())))
                 .isNull();
+    }
+
+    @Test
+    void simuladorVinculaRelogioNaCriacaoERejeitaRecuperacaoDeOutroRelogio() throws Exception {
+        UUID empresa = UUID.randomUUID();
+        String relogio = "clock_sintetico";
+        String corpo = """
+                {"id":"cus_teste","livemode":false,"metadata":{"bwserp_tenant":"%s"},"test_clock":"%s"}
+                """.formatted(empresa, relogio);
+        var cliente = new Customer();
+        cliente.setLivemode(false);
+        cliente.setTestClock(relogio);
+        cliente.setLastResponse(resposta(corpo));
+        var busca = new StripeSearchResult<Customer>();
+        busca.setData(List.of(cliente));
+        busca.setLastResponse(resposta("{\"data\":[" + corpo + "]}"));
+        var provedor = mock(StripeResponseGetter.class);
+        when(provedor.request(any(), eq(RequestMethod.POST), eq("/v1/customers"), any(), eq(Customer.class),
+                any(), any())).thenReturn(cliente);
+        when(provedor.request(any(), eq(RequestMethod.GET), eq("/v1/customers/search"), any(),
+                any(Type.class), any(), any())).thenReturn(busca);
+
+        var stripeSimulado = new ClienteStripe(propriedades("sk_test_sintetico"), JsonMapper.builder().build(),
+                Optional.of(new StripeClient(new StripeCustomerTestClock(provedor, relogio))), Clock.systemUTC());
+        assertThat(stripeSimulado.criarCliente(empresa, "chave-sintetica")).isEqualTo("cus_teste");
+        verify(provedor).request(any(), eq(RequestMethod.POST), eq("/v1/customers"),
+                argThat(p -> p.get("test_clock").equals(relogio)
+                        && p.get("metadata").equals(Map.of("bwserp_tenant", empresa.toString()))),
+                eq(Customer.class), argThat(o -> "chave-sintetica".equals(o.getIdempotencyKey())), any());
+        assertThat(stripeSimulado.recuperarCliente(empresa)).isEqualTo("cus_teste");
+        verify(provedor).request(any(), eq(RequestMethod.GET), eq("/v1/customers/search"),
+                argThat(p -> !p.containsKey("test_clock")), any(Type.class), any(), any());
+
+        cliente.setTestClock("clock_outro");
+        assertThatThrownBy(() -> stripeSimulado.recuperarCliente(empresa)).isInstanceOf(StripeIndisponivelException.class);
+        cliente.setTestClock(relogio);
+        cliente.setLivemode(true);
+        assertThatThrownBy(() -> stripeSimulado.criarCliente(empresa, "chave-sintetica"))
+                .isInstanceOf(StripeIndisponivelException.class);
     }
 
     @Test

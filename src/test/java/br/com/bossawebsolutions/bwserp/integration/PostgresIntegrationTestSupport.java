@@ -77,14 +77,17 @@ abstract class PostgresIntegrationTestSupport {
     }
 
     private static ExternalPostgres externalPostgres() {
+        String testes = System.getProperty("test");
+        if (StripeF056Runner.SUITES.equals(testes) || System.getenv().containsKey(StripeF056Runner.MODO)) {
+            StripeF056Runner.validarConfiguracao();
+        }
         String file = System.getenv("BWSERP_IT_EXTERNAL_CONFIG");
         if (file == null) {
             return null;
         }
-        String testes = System.getProperty("test");
         if (!"PostgresSessionIT".equals(testes) && !GATE_MULTIEMPRESA.equals(testes)
                 && !GATE_CONTAS_PUBLICAS.equals(testes) && !GATE_ASSINATURAS.equals(testes)
-                && !GATE_STRIPE.equals(testes)) {
+                && !GATE_STRIPE.equals(testes) && !StripeF056Runner.SUITES.equals(testes)) {
             throw new IllegalStateException("Banco externo permitido somente para os gates de homologação autorizados.");
         }
         var config = new Properties();

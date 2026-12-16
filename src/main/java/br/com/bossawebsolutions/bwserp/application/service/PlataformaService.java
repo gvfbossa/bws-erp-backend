@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -37,7 +38,7 @@ public class PlataformaService {
     private final ClienteStripe stripe;
 
     public PlataformaService(AssinaturaRepository assinaturas, AuditoriaAdministrativaRepository auditoria,
-            Clock clock, ClienteStripe stripe) {
+            @Qualifier("relogioVigencia") Clock clock, ClienteStripe stripe) {
         this.assinaturas = assinaturas;
         this.auditoria = auditoria;
         this.clock = clock;

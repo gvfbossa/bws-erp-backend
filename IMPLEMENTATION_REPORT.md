@@ -1,5 +1,30 @@
 # BWS ERP — relatório incremental da Fase 1
 
+## Fase 05 — Bloco 05.6 — preparação Stripe Sandbox
+
+O harness 05.6 reaproveita o PostgreSQL 17 isolado do 05.5, acrescenta preview
+HTTPS local e separa o smoke sem Stripe da futura sessão autorizada de teste.
+A configuração de Stripe usa arquivo protegido externo, lido apenas na sessão
+autorizada. Após o bloqueio inicial no sandbox, o operador confirmou a execução
+do gate local no host. O backend obteve `BUILD SUCCESS`, o Angular gerou
+`498,78 kB` iniciais, e PostgreSQL 17, bootstrap, retornos HTTPS, cookie seguro
+e descarte sem remoção de volumes foram verificados. O gate não foi repetido.
+O relógio de vigência foi separado dos prazos de segurança e continua em UTC
+real no runtime. A rodada com Stripe e dados simulados aprovou 36 testes
+direcionados, incluindo renovação, inadimplência, fronteira de 72 h,
+regularização, cancelamento e recontratação. A inspeção do JAR comparou as 198
+classes principais e comprovou a ausência das 90 classes de teste. A prova
+de compatibilidade com Checkout e Portal reais aguarda autorização própria.
+O runner opt-in passou três testes com provedor simulado e a inspeção do
+JAR confirmou a ausência das 94 classes de teste compiladas. Após o
+bloqueio inicial do Docker no sandbox, o operador confirmou o gate
+PostgreSQL 17 no host. Passaram `PostgresCicloStripeF056IT` 1/1,
+`PostgresStripeIT` 2/2 e `PostgresAssinaturasIT` 5/5, sem falhas, erros
+ou ignorados. A base foi descartada sem remoção de volumes. Isso conclui
+a homologação local no escopo exercitado. A rodada Stripe Sandbox fica
+reservada ao responsável autorizado pela conta.
+[Relatório do Bloco 05.6](RELATORIO_FASE_05_BLOCO_06.md).
+
 ## Fase 05 — Bloco 05.5 — homologação integrada local aprovada
 
 O gate Maven offline, em cópia temporária com Java 21, passou em build limpo

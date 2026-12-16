@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -26,7 +27,8 @@ public class CicloStripeService {
     private final TransactionTemplate tx;
 
     public CicloStripeService(AssinaturaRepository assinaturas, TentativaCheckoutRepository tentativas,
-            ClienteStripe stripe, Clock clock, PlatformTransactionManager transacoes) {
+            ClienteStripe stripe, @Qualifier("relogioVigencia") Clock clock,
+            PlatformTransactionManager transacoes) {
         this.assinaturas = assinaturas;
         this.tentativas = tentativas;
         this.stripe = stripe;
