@@ -6,7 +6,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface EmpresaRepository extends JpaRepository<Empresa, UUID> {
 
-    boolean existsByIdAndAtivoTrue(UUID id);
-
     boolean existsByCnpj(String cnpj);
 }

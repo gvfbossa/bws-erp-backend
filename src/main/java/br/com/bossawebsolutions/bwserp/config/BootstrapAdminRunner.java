@@ -4,9 +4,11 @@ import br.com.bossawebsolutions.bwserp.application.service.BootstrapAdminService
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 @Component
+@Order(2)
 public class BootstrapAdminRunner implements ApplicationRunner {
 
     private final BootstrapAdminService bootstrapAdminService;
@@ -33,6 +35,8 @@ public class BootstrapAdminRunner implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        bootstrapAdminService.criarAdministradorSeNecessario(nomeEmpresa, nome, email, senha);
+        if (!nome.isEmpty() || !email.isEmpty() || !senha.isEmpty()) {
+            bootstrapAdminService.criarAdministradorSeNecessario(nomeEmpresa, nome, email, senha);
+        }
     }
 }

@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
 import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
+import br.com.bossawebsolutions.bwserp.domain.repository.AssinaturaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.EmpresaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import jakarta.validation.Validation;
@@ -43,7 +44,7 @@ class BootstrapAdminServiceTest {
     private final PreparedStatement statement = mock(PreparedStatement.class);
 
     private final BootstrapAdminService service = new BootstrapAdminService(jdbcTemplate, usuarios, passwordEncoder,
-            VALIDATOR_FACTORY.getValidator(), empresas);
+            VALIDATOR_FACTORY.getValidator(), empresas, mock(AssinaturaRepository.class));
 
     @BeforeEach
     void configuraLockTransacional() throws Exception {
@@ -63,6 +64,7 @@ class BootstrapAdminServiceTest {
     void criaPrimeiroAdministradorNormalizadoEComSenhaBCrypt() throws Exception {
         when(usuarios.existsByEmpresaIdAndPerfilAndAtivoTrue(Empresa.ID_INICIAL, Perfil.ADMIN)).thenReturn(false);
         when(usuarios.existsByEmail("admin@example.invalid")).thenReturn(false);
+        when(empresas.saveAndFlush(any(Empresa.class))).thenAnswer(i -> i.getArgument(0));
         when(passwordEncoder.encode("senha-sintetica-123")).thenReturn("hash-bcrypt-sintetico");
         when(usuarios.saveAndFlush(any(Usuario.class))).thenAnswer(invocation -> invocation.getArgument(0));
 

@@ -75,6 +75,13 @@ public class Empresa extends Registro {
         return ativo;
     }
 
+    public void ativarCadastroPendente() {
+        if (ativacaoPendente) {
+            ativo = true;
+            ativacaoPendente = false;
+        }
+    }
+
     public boolean isAtivacaoPendente() {
         return ativacaoPendente;
     }

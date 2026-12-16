@@ -5,7 +5,7 @@ import br.com.bossawebsolutions.bwserp.application.security.ContaPublicaLimiter;
 import br.com.bossawebsolutions.bwserp.application.support.EmailRecuperacao;
 import br.com.bossawebsolutions.bwserp.application.support.SenhaBcrypt;
 import br.com.bossawebsolutions.bwserp.domain.entity.RecuperacaoSenha;
-import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
+import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
 import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
 import br.com.bossawebsolutions.bwserp.domain.repository.RecuperacaoSenhaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.SessaoRepository;
@@ -86,7 +86,7 @@ public class RecuperacaoSenhaService {
     }
 
     private boolean emitir(String destino, String digest) {
-        var usuario = usuarios.bloquearPorEmail(destino).filter(Usuario::isAtivo);
+        var usuario = usuarios.bloquearPorEmail(destino).filter(u -> u.isAtivo() && u.getPerfil() != Perfil.SUPER_ADMIN);
         if (usuario.isEmpty()) {
             return false;
         }
@@ -107,7 +107,7 @@ public class RecuperacaoSenhaService {
         String digest = AuthService.digest(dados.token());
         // A leitura escalar localiza o titular; depois do lock é preciso reler o digest no escopo da empresa.
         UUID usuarioId = recuperacoes.usuarioDoToken(digest).orElseThrow(RecuperacaoSenhaService::tokenInvalido);
-        var titular = usuarios.bloquearIdentidade(usuarioId).filter(Usuario::isAtivo)
+        var titular = usuarios.bloquearIdentidade(usuarioId).filter(u -> u.isAtivo() && u.getPerfil() != Perfil.SUPER_ADMIN)
                 .orElseThrow(RecuperacaoSenhaService::tokenInvalido);
         var recuperacao = recuperacoes.findByEmpresaIdAndUsuarioIdAndDigest(titular.getEmpresaId(), usuarioId, digest)
                 .orElseThrow(RecuperacaoSenhaService::tokenInvalido);

@@ -169,8 +169,9 @@ variáveis do processo; não carrega arquivos `.env` automaticamente.
 | BWSERP_JWT_SECRET | Base64 de pelo menos 32 bytes aleatórios; sem fallback |
 | BWSERP_CORS_ORIGINS | origens exatas separadas por vírgula; vazio nega CORS |
 | BWSERP_ESTOQUE_BAIXO | limite inclusivo não negativo; padrão 10 |
-| BWSERP_EMPRESA_NOME | nome da empresa inicial, exigido em banco vazio |
-| BWSERP_ADMIN_NOME / EMAIL / SENHA | bootstrap da empresa inicial ativa, quando ela ainda não possui ADMIN ativo |
+| BWSERP_EMPRESA_NOME | nome para bootstrap local de ADMIN em banco vazio sem configuração de plataforma |
+| BWSERP_ADMIN_NOME / EMAIL / SENHA | bootstrap opcional de ADMIN comercial na empresa inicial ativa |
+| BWSERP_SUPER_ADMIN_1_NOME / EMAIL / SENHA e BWSERP_SUPER_ADMIN_2_NOME / EMAIL / SENHA | provisionamento das duas contas permanentes no tenant INTERNA |
 
 O primeiro ADMIN da empresa inicial ativa é criado com BCrypt e lock advisory
 transacional após passar pela validação de cadastro. As contas existentes
@@ -534,3 +535,26 @@ da V3, investigue a transação antes de reexecutar. Para retornar ao binário
 anterior após a V3, use a cópia validada em um banco isolado e reconcilie
 qualquer escrita posterior. Saiba mais no
 [relatório do bloco](RELATORIO_FASE_04_BLOCO_02A.md).
+
+
+## Assinaturas e plataforma — Fase 05, Bloco 05.1
+
+Em um ambiente com administração de plataforma, configure as duas identidades
+aprovadas e injete as senhas exclusivamente pelo ambiente. As seis variáveis
+estão listadas em `.env.example`. Com todas ausentes, o bootstrap de
+plataforma fica desabilitado. Ao configurá-lo pela primeira vez, forneça as
+duas identidades e senhas válidas. Reexecuções com as mesmas identidades
+preservam as senhas existentes. Colisões impedem o provisionamento; contas
+preexistentes não são promovidas. Em banco vazio, o provisionamento cria o
+tenant reservado da Bossa Web Solutions. Numa base legada, a empresa inicial
+mantém seu UUID, cadastro, usuários e dados comerciais.
+
+O gate PostgreSQL 17 da etapa usa o mecanismo de homologação externa existente
+com banco descartável e dados sintéticos.
+
+```bash
+bash HOMOLOGAR_POSTGRES_F041A.sh assinaturas
+```
+
+Consulte o [contrato REST](API_CONTRACT.md#fase-05--bloco-051--assinaturas-e-plataforma)
+e o [relatório de implementação](RELATORIO_FASE_05_BLOCO_01.md).

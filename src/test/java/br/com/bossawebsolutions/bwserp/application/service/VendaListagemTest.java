@@ -147,7 +147,7 @@ class VendaListagemTest {
     }
 
     @ParameterizedTest
-    @EnumSource(Perfil.class)
+    @EnumSource(value = Perfil.class, names = {"ADMIN", "VENDEDOR"})
     @SuppressWarnings("unchecked")
     void preservaFiltrosLocaisEPropriedadeDoVendedor(Perfil perfil) {
         var op = new Operador(vendedor.id(), ID_INICIAL, perfil);

@@ -270,3 +270,21 @@ pelo digest servem à autenticação. A sessão bloqueada é buscada por empresa
 usuário e ID. A edição de usuários bloqueia somente os usuários da empresa,
 ordenados por UUID, e preserva a ordem usuário → sessão na revogação.
 FKs compostas reforçam os escopos dos relacionamentos e da auditoria.
+
+## Fase 05 — Bloco 05.1 — fronteiras de assinatura
+
+A sessão completa revalida a assinatura da própria empresa após os locks
+usuário → sessão. Uma sessão curta de cobrança conserva o vínculo com
+usuário e empresa e emite apenas a autoridade COBRANCA. Alterações de senha
+ou de perfil invalidam a sessão pelo fluxo de revogação existente. A geração
+de acesso muda quando a gratuidade termina, é revogada ou volta a conceder
+cobertura após uma interrupção.
+
+A plataforma serializa concessão, revogação e auditoria pelo lock da
+assinatura. A expiração afeta a elegibilidade no próprio prazo. O agendador
+do monólito materializa a situação e a auditoria em lotes de até 100
+assinaturas, com `SKIP LOCKED`. Uma concessão após o fim também registra
+a expiração ainda pendente na mesma transação. Uma futura operação de
+Checkout deve adquirir o mesmo lock antes de persistir a intenção e
+reavaliar a modalidade. A futura reconciliação de pagamentos deve avançar a
+geração ao restaurar acesso após um intervalo sem cobertura.

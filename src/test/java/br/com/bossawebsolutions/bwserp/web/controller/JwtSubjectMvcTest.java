@@ -14,8 +14,11 @@ import br.com.bossawebsolutions.bwserp.application.service.UsuarioService;
 import br.com.bossawebsolutions.bwserp.config.JsonConfig;
 import br.com.bossawebsolutions.bwserp.config.SegurancaConfig;
 import br.com.bossawebsolutions.bwserp.domain.entity.Sessao;
+import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
-import br.com.bossawebsolutions.bwserp.domain.repository.EmpresaRepository;
+import br.com.bossawebsolutions.bwserp.domain.entity.Assinatura;
+import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
+import br.com.bossawebsolutions.bwserp.domain.repository.AssinaturaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.RefreshTokenRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.SessaoRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
@@ -55,7 +58,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @Import({ AuthService.class, AuthCookieFilter.class, SegurancaConfig.class, JsonConfig.class, LoginLimiter.class, UsuarioService.class, Erros.class,
         ErrosSeguranca.class, JwtSubjectMvcTest.Mapeamento.class })
 @TestPropertySource(properties = "bwserp.jwt-secret=QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU2Nzg=")
-@MockitoBean(types = { UsuarioRepository.class, SessaoRepository.class, RefreshTokenRepository.class, EmpresaRepository.class })
+@MockitoBean(types = { UsuarioRepository.class, SessaoRepository.class, RefreshTokenRepository.class, AssinaturaRepository.class })
 class JwtSubjectMvcTest {
 
     private final MockMvc mvc;
@@ -63,12 +66,12 @@ class JwtSubjectMvcTest {
     private final JwtDecoder decoder;
     private final UsuarioRepository usuarios;
     private final SessaoRepository sessoes;
-    private final EmpresaRepository empresas;
+    private final AssinaturaRepository empresas;
     private final UUID id = UUID.fromString("00000000-0000-0000-0000-000000000001");
 
     @Autowired
     JwtSubjectMvcTest(MockMvc mvc, JwtEncoder encoder, JwtDecoder decoder, UsuarioRepository usuarios,
-            SessaoRepository sessoes, EmpresaRepository empresas) {
+            SessaoRepository sessoes, AssinaturaRepository empresas) {
         this.sessoes = sessoes;
         this.empresas = empresas;
         this.mvc = mvc;
@@ -130,11 +133,13 @@ class JwtSubjectMvcTest {
     @ParameterizedTest
     @EnumSource(Perfil.class)
     void subjectValidoUsaAtividadeEPerfilDoServidor(Perfil perfil) throws Exception {
-        var usuario = EntidadesFixture.identificar(EntidadesFixture.usuario(perfil), id);
+        var usuario = perfil == Perfil.SUPER_ADMIN
+                ? Usuario.permanente(id, "Plataforma sintética", "plataforma@example.invalid", "hash-sintetico")
+                : EntidadesFixture.identificar(EntidadesFixture.usuario(perfil), id);
         when(usuarios.bloquearIdentidade(id)).thenReturn(Optional.of(usuario));
         when(usuarios.findByIdAndEmpresaId(id, ID_INICIAL)).thenReturn(Optional.of(usuario));
         when(sessoes.bloquear(id, ID_INICIAL, id)).thenReturn(Optional.of(EntidadesFixture.identificar(new Sessao(ID_INICIAL, id, Instant.now()), id)));
-        when(empresas.existsByIdAndAtivoTrue(ID_INICIAL)).thenReturn(true);
+        when(empresas.findByEmpresaId(ID_INICIAL)).thenReturn(Optional.of(Assinatura.interna(Empresa.inicial("Sintética"))));
         mvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + token(id.toString())))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id.toString()))
                 .andExpect(jsonPath("$.ativo").value(true)).andExpect(jsonPath("$.perfil").value(perfil.name()))

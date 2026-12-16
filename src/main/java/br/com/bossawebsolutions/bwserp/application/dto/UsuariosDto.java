@@ -16,11 +16,15 @@ public final class UsuariosDto {
     @Schema(name = "UsuarioCriar",
             example = "{\"nome\": \"Operador sintético\", \"email\": \"operador@example.invalid\", \"senha\": \"senha-exclusiva-sintetica\", \"perfil\": \"VENDEDOR\"}")
     public record Criar(@NotBlank @Size(max = 120) String nome, @NotBlank @Email @Size(max = 254) String email,
-            @NotBlank @Size(min = 12, max = 72) String senha, @NotNull Perfil perfil) {
+            @NotBlank @Size(min = 12, max = 72) String senha, @NotNull @Schema(allowableValues = {"ADMIN", "VENDEDOR"}) Perfil perfil) {
+        @Override
+        public String toString() {
+            return "Criar[dados omitidos]";
+        }
     }
 
     @Schema(name = "UsuarioEditar")
-    public record Editar(@Size(min = 1, max = 120) String nome, Perfil perfil, Boolean ativo) {
+    public record Editar(@Size(min = 1, max = 120) String nome, @Schema(allowableValues = {"ADMIN", "VENDEDOR"}) Perfil perfil, Boolean ativo) {
     }
 
     @Schema(name = "UsuarioUsuarioView")
@@ -37,6 +41,14 @@ public final class UsuariosDto {
         @Override
         public String toString() {
             return "Csrf[omitido]";
+        }
+    }
+
+    @Schema(name = "TokenCobranca")
+    public record TokenCobranca(String accessToken, long expiresIn) {
+        @Override
+        public String toString() {
+            return "TokenCobranca[credenciais omitidas]";
         }
     }
 

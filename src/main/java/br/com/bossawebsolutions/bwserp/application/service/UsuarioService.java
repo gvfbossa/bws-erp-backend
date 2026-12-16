@@ -77,12 +77,15 @@ public class UsuarioService {
     @Transactional
     public UsuariosDto.UsuarioView criar(Operador op, UsuariosDto.Criar d) {
         op.exigirAdmin();
+        if (d.perfil() == Perfil.SUPER_ADMIN) {
+            throw RegraException.proibido();
+        }
         String email = normalizar(d.email());
         if (d.senha().getBytes(StandardCharsets.UTF_8).length > 72) {
             throw RegraException.validacao("SENHA_INVALIDA", "Senha excede 72 bytes UTF-8.");
         }
         bloquearOperador(op);
-        if (repo.existsByEmail(email)) {
+        if (repo.emailReservado(email) || repo.existsByEmail(email)) {
             throw RegraException.conflito("EMAIL_DUPLICADO", "Email já cadastrado.");
         }
         var u = new Usuario(op.empresaId(), d.nome(), email, encoder.encode(d.senha()), d.perfil(), op.id());
@@ -99,6 +102,9 @@ public class UsuarioService {
             throw RegraException.proibido();
         }
         var u = todos.stream().filter(x -> x.getId().equals(id)).findFirst().orElseThrow(RegraException::ausente);
+        if (u.getPerfil() == Perfil.SUPER_ADMIN || d.perfil() == Perfil.SUPER_ADMIN) {
+            throw RegraException.proibido();
+        }
         boolean removendo = u.isAtivo() && u.getPerfil() == Perfil.ADMIN && (Boolean.FALSE.equals(d.ativo())
                 || (d.perfil() != null && d.perfil() != Perfil.ADMIN));
         if (removendo && todos.stream().filter(x -> x.isAtivo() && x.getPerfil() == Perfil.ADMIN).count() == 1) {

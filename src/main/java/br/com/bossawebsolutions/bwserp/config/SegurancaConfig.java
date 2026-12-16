@@ -4,6 +4,7 @@ import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoExcepti
 import br.com.bossawebsolutions.bwserp.application.security.AuthCookieFilter;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
 import br.com.bossawebsolutions.bwserp.application.service.AuthService;
+import br.com.bossawebsolutions.bwserp.web.controller.AssinaturaController;
 import br.com.bossawebsolutions.bwserp.web.controller.ContaPublicaController;
 import br.com.bossawebsolutions.bwserp.web.exception.ErrosSeguranca;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
@@ -128,15 +129,19 @@ public class SegurancaConfig {
                 .authorizeHttpRequests(a -> a
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/refresh",
                                 "/api/v1/auth/logout", "/api/v1/auth/logout-all", ContaPublicaController.CADASTRO,
-                                ContaPublicaController.SOLICITACAO, ContaPublicaController.REDEFINICAO).permitAll()
+                                ContaPublicaController.SOLICITACAO, ContaPublicaController.REDEFINICAO,
+                                AssinaturaController.ACESSO).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf", "/actuator/health").permitAll()
+                        .requestMatchers("/api/v1/plataforma/**").hasRole("SUPER_ADMIN")
+                        .requestMatchers(HttpMethod.GET, AssinaturaController.ROTA).hasAnyRole("ADMIN", "COBRANCA")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/me").hasAnyRole("ADMIN", "VENDEDOR", "SUPER_ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/produtos", "/api/v1/estoque/entradas",
                                 "/api/v1/estoque/ajustes", "/api/v1/vendas/*/cancelamento",
                                 "/api/v1/vendas/*/pagamentos/*/estorno").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/produtos/*").hasRole("ADMIN")
                         .requestMatchers("/api/v1/usuarios/**", "/v3/api-docs/**", "/swagger-ui/**",
                                 "/swagger-ui.html").hasRole("ADMIN")
-                        .anyRequest().authenticated())
+                        .anyRequest().hasAnyRole("ADMIN", "VENDEDOR"))
                 .exceptionHandling(e -> e.authenticationEntryPoint(errosSeguranca).accessDeniedHandler(errosSeguranca))
                 .oauth2ResourceServer(o -> o.authenticationEntryPoint(errosSeguranca)
                         .jwt(j -> j.jwtAuthenticationConverter(jwt -> autenticar(jwt, auth))));
@@ -156,9 +161,11 @@ public class SegurancaConfig {
         }
         var usuarioId = UUID.fromString(jwt.getSubject());
         try {
-            var usuario = auth.autenticar(usuarioId, UUID.fromString(jwt.getClaimAsString("sid")));
+            UUID sessaoId = UUID.fromString(jwt.getClaimAsString("sid"));
+            boolean cobranca = Boolean.TRUE.equals(jwt.getClaims().get("cobranca"));
+            var usuario = cobranca ? auth.autenticarCobranca(usuarioId, sessaoId) : auth.autenticar(usuarioId, sessaoId);
             var operador = new Operador(usuario.getId(), usuario.getEmpresaId(), usuario.getPerfil());
-            var autoridade = new SimpleGrantedAuthority("ROLE_" + usuario.getPerfil().name());
+            var autoridade = new SimpleGrantedAuthority(cobranca ? "ROLE_COBRANCA" : "ROLE_" + usuario.getPerfil().name());
             return new UsernamePasswordAuthenticationToken(operador, jwt, List.of(autoridade));
         } catch (AutenticacaoException e) {
             throw new OAuth2AuthenticationException(new OAuth2Error("invalid_token"));

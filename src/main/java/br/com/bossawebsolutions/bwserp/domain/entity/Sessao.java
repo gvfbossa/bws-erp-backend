@@ -25,14 +25,34 @@ public class Sessao extends RegistroEmpresa {
     @Column(nullable = false)
     private long geracao;
 
+    @Column(nullable = false, updatable = false)
+    private boolean somenteCobranca;
+
+    @Column(nullable = false, updatable = false)
+    private long geracaoAcesso;
+
     protected Sessao() {
     }
 
     public Sessao(UUID empresaId, UUID usuarioId, Instant agora) {
+        this(empresaId, usuarioId, agora, 0, false);
+    }
+
+    public static Sessao comercial(UUID empresaId, UUID usuarioId, Instant agora, long geracaoAcesso) {
+        return new Sessao(empresaId, usuarioId, agora, geracaoAcesso, false);
+    }
+
+    public static Sessao cobranca(UUID empresaId, UUID usuarioId, Instant agora, long geracaoAcesso) {
+        return new Sessao(empresaId, usuarioId, agora, geracaoAcesso, true);
+    }
+
+    private Sessao(UUID empresaId, UUID usuarioId, Instant agora, long geracaoAcesso, boolean somenteCobranca) {
         super(empresaId, agora);
+        this.geracaoAcesso = geracaoAcesso;
+        this.somenteCobranca = somenteCobranca;
         this.usuarioId = usuarioId;
         this.ultimaAtividade = agora;
-        this.expiraEm = agora.plus(Duration.ofHours(24));
+        this.expiraEm = agora.plus(somenteCobranca ? Duration.ofMinutes(5) : Duration.ofHours(24));
         auditar(usuarioId);
     }
 
@@ -46,6 +66,10 @@ public class Sessao extends RegistroEmpresa {
 
     public long getGeracao() {
         return geracao;
+    }
+
+    public boolean correspondeAoAcesso(boolean cobranca, long geracaoAtual) {
+        return somenteCobranca == cobranca && geracaoAcesso == geracaoAtual;
     }
 
     public boolean valida(Instant agora) {

@@ -2,10 +2,12 @@ package br.com.bossawebsolutions.bwserp.application.service;
 
 import br.com.bossawebsolutions.bwserp.application.dto.ContaPublicaDto.Cadastro;
 import br.com.bossawebsolutions.bwserp.application.support.SenhaBcrypt;
+import br.com.bossawebsolutions.bwserp.domain.entity.Assinatura;
 import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
 import br.com.bossawebsolutions.bwserp.domain.entity.EnderecoCadastral;
 import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
 import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
+import br.com.bossawebsolutions.bwserp.domain.repository.AssinaturaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.EmpresaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import br.com.bossawebsolutions.bwserp.domain.support.DocumentosCadastrais;
@@ -21,11 +23,14 @@ public class CadastroEmpresaService {
     private final EmpresaRepository empresas;
     private final UsuarioRepository usuarios;
     private final PasswordEncoder encoder;
+    private final AssinaturaRepository assinaturas;
 
-    public CadastroEmpresaService(EmpresaRepository empresas, UsuarioRepository usuarios, PasswordEncoder encoder) {
+    public CadastroEmpresaService(EmpresaRepository empresas, UsuarioRepository usuarios, PasswordEncoder encoder,
+            AssinaturaRepository assinaturas) {
         this.empresas = empresas;
         this.usuarios = usuarios;
         this.encoder = encoder;
+        this.assinaturas = assinaturas;
     }
 
     @Transactional
@@ -39,7 +44,7 @@ public class CadastroEmpresaService {
         var enderecoCadastral = new EnderecoCadastral(endereco.cep(), endereco.logradouro(), endereco.numero(),
                 endereco.complemento(), endereco.bairro(), endereco.cidade(), endereco.uf());
         String email = UsuarioService.normalizar(dados.email());
-        if (usuarios.existsByEmail(email)) {
+        if (usuarios.emailReservado(email) || usuarios.existsByEmail(email)) {
             throw emailDuplicado();
         }
         if (usuarios.existsByCpf(cpf) || (cnpj != null && empresas.existsByCnpj(cnpj))) {
@@ -50,12 +55,13 @@ public class CadastroEmpresaService {
         try {
             var empresa = empresas.save(Empresa.aguardandoAtivacao(dados.nomeResponsavel(), razaoSocial, cnpj,
                     enderecoCadastral));
+            assinaturas.save(Assinatura.pendente(empresa));
             usuarios.saveAndFlush(Usuario.responsavelCadastro(empresa.getId(), dados.nomeResponsavel(), email,
                     senhaHash, cpf, telefone));
         } catch (DataIntegrityViolationException e) {
             if (e.getCause() instanceof ConstraintViolationException violacao) {
                 String restricao = violacao.getConstraintName();
-                if ("uk_usuario_email".equals(restricao)) {
+                if ("uk_usuario_email".equals(restricao) || "ck_usuario_email_reservado".equals(restricao)) {
                     throw emailDuplicado();
                 }
                 if ("uk_usuario_cpf".equals(restricao) || "uk_empresa_cnpj".equals(restricao)) {

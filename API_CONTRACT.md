@@ -310,3 +310,40 @@ e os sucessos têm corpo vazio.
   Exceder o limite da rota retorna `429 LIMITE_CONTA_PUBLICA`. Solicitações
   também têm limite de 3 por email normalizado em 30 minutos, com o mesmo
   `202` quando excedido.
+
+## Fase 05 — Bloco 05.1 — assinaturas e plataforma
+
+O cadastro PF/PJ mantém a resposta `201` vazia e inclui, na mesma transação,
+a assinatura `COMERCIAL/PENDENTE_PAGAMENTO`. Login, Bearer e refresh da sessão
+completa exigem usuário ativo, empresa ativa e cobertura elegível. O login de
+plataforma conserva o fluxo de sessão e devolve o perfil `SUPER_ADMIN`. Esse
+perfil tem acesso à plataforma e a `GET /auth/me`. As operações comerciais
+continuam reservadas a ADMIN e VENDEDOR no próprio tenant. As operações
+comuns de usuário só aceitam esses dois perfis.
+
+| Rota relativa a `/api/v1` | Autorização e resposta |
+| --- | --- |
+| `POST /assinatura/acesso` | JSON com `email` e `senha`, sem cookies nem antiforgery. ADMIN ativo de empresa pendente ou comercialmente bloqueada recebe `200` com `accessToken` e `expiresIn: 300`. Credenciais ou condição inválidas retornam `401` genérico. Compartilha o limite por origem do login, com `429`. |
+| `GET /assinatura` | ADMIN do próprio tenant com sessão completa ou Bearer de cobrança. Os dados vêm da empresa da sessão. O Bearer de cobrança é aceito exclusivamente nesta rota e vence em cinco minutos, sem refresh. |
+| `GET /plataforma/empresas` | SUPER_ADMIN. Página com `id`, `nome`, `ativo`, `ativacaoPendente`, `modalidade`, `situacao` e `elegivel`. Filtros opcionais `modalidade` e `situacao`, `page` padrão 0 e `size` padrão 20, máximo 100. |
+| `GET /plataforma/empresas/{id}/assinatura` | SUPER_ADMIN. Detalhe da assinatura e da elegibilidade da empresa alvo. |
+| `POST /plataforma/empresas/{id}/vip/concessao` | SUPER_ADMIN. JSON com `motivo` obrigatório de até 240 caracteres e `terminaEm` opcional, em ISO 8601. Ausente ou nulo concede gratuidade permanente. Sucesso `200` vazio. |
+| `POST /plataforma/empresas/{id}/vip/revogacao` | SUPER_ADMIN. JSON com `motivo` obrigatório de até 240 caracteres. Sucesso `200` vazio. |
+| `GET /plataforma/indicadores` | SUPER_ADMIN. Lista de combinações existentes de `modalidade` e `situacao` com `total`. A contagem inclui empresas administrativamente inativas. |
+
+O detalhe retorna `empresaId`, modalidade, situação, atividade, pendência,
+elegibilidade, vigência da gratuidade, cobertura paga, carência, cancelamento
+agendado e término efetivo. `acoesPermitidas` fica vazio nesta etapa. O detalhe
+omite referências Stripe e informações de cartão. Datas finais são exclusivas.
+
+As mutações VIP exigem `Idempotency-Key`. A repetição com mesmo tenant, ator,
+operação e conteúdo retorna o sucesso confirmado sem repetir a mudança. A
+reutilização incompatível retorna `409 CHAVE_REUTILIZADA`. Tenant ausente
+retorna `404`. Conflitos com modalidade INTERNA, cobrança existente,
+Checkout aberto/incerto ou revogação sem VIP vigente retornam `409 VIP_INCOMPATIVEL`.
+O motivo deve conter somente a justificativa operacional.
+
+As rotas de assinatura e plataforma usam `Cache-Control: no-store` e
+`ProblemDetail`. Credencial ausente ou inválida retorna `401` e autorização
+insuficiente retorna `403`. As contas permanentes seguem fora da recuperação
+pública, que preserva o `202` genérico.

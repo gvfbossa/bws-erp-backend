@@ -11,10 +11,12 @@ import static org.mockito.Mockito.when;
 
 import br.com.bossawebsolutions.bwserp.application.dto.ContaPublicaDto.Cadastro;
 import br.com.bossawebsolutions.bwserp.application.dto.ContaPublicaDto.Endereco;
+import br.com.bossawebsolutions.bwserp.domain.entity.Assinatura;
 import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
 import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
 import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
+import br.com.bossawebsolutions.bwserp.domain.repository.AssinaturaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.EmpresaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import java.util.stream.Stream;
@@ -32,7 +34,9 @@ class CadastroEmpresaServiceTest {
     private final EmpresaRepository empresas = mock(EmpresaRepository.class);
     private final UsuarioRepository usuarios = mock(UsuarioRepository.class);
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(4);
-    private final CadastroEmpresaService cadastro = new CadastroEmpresaService(empresas, usuarios, encoder);
+    private final AssinaturaRepository assinaturas = mock(AssinaturaRepository.class);
+
+    private final CadastroEmpresaService cadastro = new CadastroEmpresaService(empresas, usuarios, encoder, assinaturas);
 
     @Test
     void cadastraPfComNomeDoResponsavelEAdminVinculadoAoTenantPendente() {
@@ -44,6 +48,11 @@ class CadastroEmpresaServiceTest {
         verify(usuarios).saveAndFlush(usuario.capture());
         assertThat(empresa.getValue().isAtivo()).isFalse();
         assertThat(empresa.getValue().isAtivacaoPendente()).isTrue();
+        var assinatura = ArgumentCaptor.forClass(Assinatura.class);
+        verify(assinaturas).save(assinatura.capture());
+        assertThat(assinatura.getValue().getEmpresa().getId()).isEqualTo(empresa.getValue().getId());
+        assertThat(assinatura.getValue().getModalidade().name()).isEqualTo("COMERCIAL");
+        assertThat(assinatura.getValue().estado().situacao().name()).isEqualTo("PENDENTE_PAGAMENTO");
         assertThat(empresa.getValue().getNome()).isEqualTo("Pessoa Responsável Sintética");
         assertThat(empresa.getValue().getRazaoSocial()).isNull();
         assertThat(empresa.getValue().getCnpj()).isNull();

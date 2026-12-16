@@ -1,9 +1,11 @@
 package br.com.bossawebsolutions.bwserp.application.service;
 
 import br.com.bossawebsolutions.bwserp.application.dto.UsuariosDto;
+import br.com.bossawebsolutions.bwserp.domain.entity.Assinatura;
 import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
 import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
+import br.com.bossawebsolutions.bwserp.domain.repository.AssinaturaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.EmpresaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import jakarta.validation.Validator;
@@ -32,18 +34,22 @@ public class BootstrapAdminService {
 
     private final Validator validator;
 
+    private final AssinaturaRepository assinaturas;
+
     public BootstrapAdminService(JdbcTemplate jdbcTemplate, UsuarioRepository usuarios,
-            PasswordEncoder passwordEncoder, Validator validator, EmpresaRepository empresas) {
+            PasswordEncoder passwordEncoder, Validator validator, EmpresaRepository empresas,
+            AssinaturaRepository assinaturas) {
         this.jdbcTemplate = jdbcTemplate;
         this.usuarios = usuarios;
         this.passwordEncoder = passwordEncoder;
         this.validator = validator;
         this.empresas = empresas;
+        this.assinaturas = assinaturas;
     }
 
     @Transactional
     public void criarAdministradorSeNecessario(String nomeEmpresa, String nome, String email, String senha) {
-        bloquearBootstrap();
+        bloquearBootstrap(jdbcTemplate);
 
         var empresa = empresas.findById(Empresa.ID_INICIAL);
         if ((empresa.isEmpty() && empresas.count() > 0)
@@ -58,7 +64,7 @@ public class BootstrapAdminService {
         }
 
         String emailNormalizado = UsuarioService.normalizar(email);
-        if (usuarios.existsByEmail(emailNormalizado)) {
+        if (usuarios.emailReservado(emailNormalizado) || usuarios.existsByEmail(emailNormalizado)) {
             throw new IllegalStateException(CONFIGURATION_ERROR);
         }
 
@@ -66,15 +72,16 @@ public class BootstrapAdminService {
             if (nomeEmpresa == null || nomeEmpresa.isBlank() || nomeEmpresa.strip().length() > 160) {
                 throw new IllegalStateException(CONFIGURATION_ERROR);
             }
-            empresas.saveAndFlush(Empresa.inicial(nomeEmpresa));
+            var inicial = empresas.saveAndFlush(Empresa.inicial(nomeEmpresa));
+            assinaturas.saveAndFlush(Assinatura.interna(inicial));
         }
         var administrador = new Usuario(Empresa.ID_INICIAL, nome.strip(), emailNormalizado,
                 passwordEncoder.encode(senha), Perfil.ADMIN, null);
         usuarios.saveAndFlush(administrador);
     }
 
-    private void bloquearBootstrap() {
-        jdbcTemplate.execute((ConnectionCallback<Void>) connection -> {
+    static void bloquearBootstrap(JdbcTemplate jdbc) {
+        jdbc.execute((ConnectionCallback<Void>) connection -> {
             try (PreparedStatement statement = connection.prepareStatement("select pg_advisory_xact_lock(?)")) {
                 statement.setLong(1, LOCK_ID);
                 statement.execute();

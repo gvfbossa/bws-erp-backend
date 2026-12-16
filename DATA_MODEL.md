@@ -256,3 +256,28 @@ Os novos campos ficam nulos no legado, inclusive nos cadastros feitos com
 a V5. O modelo de usuário secundário continua sem exigência de dados do
 responsável. A condição PJ decorre da presença de razão social e CNPJ.
 As chaves do tenant permanecem independentes dos documentos cadastrais.
+
+## Fase 05 — Bloco 05.1 — assinatura e auditoria administrativa
+
+A V7 cria `assinatura`, com UUID próprio, FK única e obrigatória para
+`empresa` com exclusão restrita, e versão ORM. Modalidades são COMERCIAL,
+VIP e INTERNA. Situações persistidas são PENDENTE_PAGAMENTO, ATIVA,
+INADIMPLENTE, CANCELADA e SEM_COBERTURA. Cobertura paga, carência, vigência
+gratuita, cancelamento, término efetivo, última fatura válida e referências
+Stripe são campos distintos. Customer e Subscription têm unicidade quando
+preenchidos. A tabela `tentativa_checkout` reserva a correlação e limita a
+uma intenção aberta ou incerta por assinatura.
+
+A V7 mantém as empresas e os registros existentes. A empresa inicial
+reservada, de UUID terminado em `0001`, recebe INTERNA e as demais recebem
+COMERCIAL/PENDENTE_PAGAMENTO, preservando atividade administrativa e
+pendência. A migração deixa vazios os campos financeiros e referências
+Stripe. A geração de acesso da assinatura e o escopo da sessão permitem
+invalidar sessões sem alterar usuários ou dados comerciais.
+
+A V8 acrescenta SUPER_ADMIN, reserva de emails normalizados, proteção de
+identidades permanentes e `auditoria_administrativa`. A auditoria contém ator
+ou origem sistêmica, tenant, operação, motivo, momento, resultado aplicado e
+estado anterior/posterior de modalidade, situação e vigência. Há unicidade
+de chave de idempotência por empresa para mutações solicitadas. Os limites de
+exclusão preservam vínculos e histórico.

@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.config;
 
+import br.com.bossawebsolutions.bwserp.web.controller.AssinaturaController;
 import br.com.bossawebsolutions.bwserp.web.controller.ContaPublicaController;
 import io.swagger.v3.oas.annotations.OpenAPIDefinition;
 import io.swagger.v3.oas.annotations.enums.SecuritySchemeIn;
@@ -74,6 +75,10 @@ public class OpenApiConfig {
             op.setDescription(op.getDescription() + " Omitir Authorization e cookies.");
             op.getResponses().addApiResponse("429", respostaErro("Limite de solicitações por origem excedido."));
         }
+        if (AssinaturaController.ACESSO.equals(path)) {
+            op.setSecurity(List.of());
+            op.getResponses().addApiResponse("429", respostaErro("Limite de tentativas de login excedido."));
+        }
         if (fluxoCookie) {
             boolean bootstrap = path.endsWith("/csrf");
             boolean login = path.endsWith("/login");
@@ -125,7 +130,8 @@ public class OpenApiConfig {
         if (path.equals("/api/v1/auth/login")) {
             op.getResponses().addApiResponse("429", respostaErro("Limite de tentativas de login excedido."));
         }
-        if (path.startsWith("/api/v1/auth/")) {
+        if (path.startsWith("/api/v1/auth/") || path.startsWith("/api/v1/plataforma/")
+                || path.startsWith(AssinaturaController.ROTA)) {
             op.getResponses().values().forEach(response -> response.addHeaderObject("Cache-Control",
                     new Header().description("no-store").schema(new StringSchema())));
             if (fluxoCookie) {

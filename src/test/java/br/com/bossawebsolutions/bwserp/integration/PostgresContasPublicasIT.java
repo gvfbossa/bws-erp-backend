@@ -107,7 +107,7 @@ class PostgresContasPublicasIT extends PostgresIntegrationTestSupport {
     @AfterEach
     void limparFixtures() {
         tx.executeWithoutResult(status -> {
-            for (String tabela : List.of("recuperacao_senha", "refresh_token", "sessao", "usuario")) {
+            for (String tabela : List.of("recuperacao_senha", "refresh_token", "sessao", "usuario", "assinatura")) {
                 jdbc.update("delete from " + tabela + " where empresa_id in (select id from empresa where nome like ?)",
                         prefixo + "%");
             }
@@ -130,6 +130,8 @@ class PostgresContasPublicasIT extends PostgresIntegrationTestSupport {
         assertThat(empresa.getEnderecoCadastral().getUf()).isEqualTo("SP");
         assertThat(empresa.isAtivo()).isFalse();
         assertThat(empresa.isAtivacaoPendente()).isTrue();
+        assertThat(jdbc.queryForObject("select situacao from assinatura where empresa_id = ? and modalidade = 'COMERCIAL'",
+                String.class, empresa.getId())).isEqualTo("PENDENTE_PAGAMENTO");
         assertThat(usuario.isAtivo()).isTrue();
         assertThat(usuario.getNome()).isEqualTo(prefixo + " Responsável sintético");
         assertThat(usuario.getPerfil()).isEqualTo(Perfil.ADMIN);
@@ -137,8 +139,13 @@ class PostgresContasPublicasIT extends PostgresIntegrationTestSupport {
         assertThat(usuario.getTelefone()).isEqualTo("11900000000");
         assertThat(encoder.matches(SENHA, usuario.getSenhaHash())).isTrue();
         assertThatThrownBy(() -> login(usuario, SENHA)).isInstanceOf(AutenticacaoException.class);
+        String cobranca = auth.loginCobranca(new Login(usuario.getEmail(), SENHA)).accessToken();
+        mvc.perform(get("/api/v1/assinatura").header("Authorization", "Bearer " + cobranca))
+                .andExpect(status().isOk());
         String token = solicitar(usuario);
         assertThat(enviar(REDEFINICAO, new Redefinicao(token, NOVA_SENHA)).getStatus()).isEqualTo(204);
+        mvc.perform(get("/api/v1/assinatura").header("Authorization", "Bearer " + cobranca))
+                .andExpect(status().isUnauthorized());
         var usuarioAtual = usuarios.findByEmail(endereco).orElseThrow();
         assertThat(encoder.matches(NOVA_SENHA, usuarioAtual.getSenhaHash())).isTrue();
         assertThatThrownBy(() -> login(usuarioAtual, NOVA_SENHA)).isInstanceOf(AutenticacaoException.class);
@@ -158,6 +165,8 @@ class PostgresContasPublicasIT extends PostgresIntegrationTestSupport {
         assertThat(empresa.getRazaoSocial()).isEqualTo(empresa.getNome());
         assertThat(empresa.getCnpj()).isEqualTo("12ABC34501DE35");
         assertThat(empresa.isAtivacaoPendente()).isTrue();
+        assertThat(jdbc.queryForObject("select situacao from assinatura where empresa_id = ? and modalidade = 'COMERCIAL'",
+                String.class, empresa.getId())).isEqualTo("PENDENTE_PAGAMENTO");
         assertThat(usuario.getPerfil()).isEqualTo(Perfil.ADMIN);
         assertThat(jdbc.queryForObject("""
                 select cep = ? and logradouro = ? and numero = ? and complemento = ?
@@ -309,6 +318,7 @@ class PostgresContasPublicasIT extends PostgresIntegrationTestSupport {
 
     private Usuario criarUsuario() {
         var empresa = empresas.saveAndFlush(new Empresa(prefixo + " Empresa ativa"));
+        PostgresFixtures.cobrirEmpresa(jdbc, empresa.getId());
         return usuarios.saveAndFlush(new Usuario(empresa.getId(), "Operador sintético", endereco(),
                 encoder.encode(SENHA), Perfil.ADMIN, null));
     }

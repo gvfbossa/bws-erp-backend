@@ -1,5 +1,22 @@
 # BWS ERP — relatório incremental da Fase 1
 
+## Fase 05 — Bloco 05.1 — assinaturas e administração da plataforma
+
+Implementadas as migrations aditivas V7–V8, a assinatura transacional no
+cadastro PF/PJ, a classificação legada aprovada, as duas identidades
+permanentes SUPER_ADMIN e a elegibilidade em login, Bearer e refresh.
+As APIs incluem autorização curta de cobrança, consultas de assinatura,
+gestão VIP idempotente, indicadores e auditoria transacional. A expiração
+bloqueia acesso no prazo e é registrada pelo monólito. As contas SUPER_ADMIN
+ficam restritas às operações de plataforma e à consulta da própria identidade.
+
+Compilação concluída e 357 testes isolados com zero falhas, erros ou
+ignorados. Em 16/12/2026, o gate externo `run.Td4jbWk3` em PostgreSQL
+17.12 executou **26 testes de integração em quatro suítes**, com **zero
+falhas, erros ou ignorados**. O Bloco 05.1 está homologado no escopo
+exercitado. [Relatório do Bloco 05.1](RELATORIO_FASE_05_BLOCO_01.md#homologação-externa-postgresql).
+
+
 ## Fase 04 — Bloco 04.4A — cadastro público e recuperação de senha
 
 O complemento cadastral V6 inclui CPF e telefone do responsável, endereço

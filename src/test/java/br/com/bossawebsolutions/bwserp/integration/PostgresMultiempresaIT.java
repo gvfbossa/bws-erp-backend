@@ -93,7 +93,7 @@ class PostgresMultiempresaIT extends PostgresIntegrationTestSupport {
         for (UUID empresa : empresasCriadas) {
             tx.executeWithoutResult(status -> {
                 for (String tabela : List.of("refresh_token", "sessao", "operacao_comercial", "mov_estoque", "pagamento",
-                        "item_venda", "venda", "lote", "produto", "cliente", "usuario")) {
+                        "item_venda", "venda", "lote", "produto", "cliente", "usuario", "assinatura")) {
                     jdbc.update("delete from " + tabela + " where empresa_id = ?", empresa);
                 }
                 jdbc.update("delete from empresa where id = ?", empresa);
@@ -500,6 +500,7 @@ class PostgresMultiempresaIT extends PostgresIntegrationTestSupport {
     private Conta criarEmpresa() {
         var empresa = empresas.saveAndFlush(new Empresa("Empresa sintética"));
         empresasCriadas.add(empresa.getId());
+        PostgresFixtures.cobrirEmpresa(jdbc, empresa.getId());
         return criarConta(empresa.getId(), Perfil.ADMIN);
     }
 

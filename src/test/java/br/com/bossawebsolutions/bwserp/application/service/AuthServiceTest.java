@@ -7,10 +7,14 @@ import static org.mockito.Mockito.*;
 import br.com.bossawebsolutions.bwserp.application.dto.UsuariosDto;
 import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoException;
 import br.com.bossawebsolutions.bwserp.application.mapper.UsuarioMapper;
+import br.com.bossawebsolutions.bwserp.domain.entity.Assinatura;
+import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
+import br.com.bossawebsolutions.bwserp.domain.entity.EnderecoCadastral;
 import br.com.bossawebsolutions.bwserp.domain.entity.RefreshToken;
 import br.com.bossawebsolutions.bwserp.domain.entity.Sessao;
+import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
-import br.com.bossawebsolutions.bwserp.domain.repository.EmpresaRepository;
+import br.com.bossawebsolutions.bwserp.domain.repository.AssinaturaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.RefreshTokenRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.SessaoRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
@@ -42,14 +46,14 @@ class AuthServiceTest {
 
     RefreshTokenRepository tokens = mock(RefreshTokenRepository.class);
 
-    EmpresaRepository empresas = mock(EmpresaRepository.class);
+    AssinaturaRepository empresas = mock(AssinaturaRepository.class);
 
     AuthService service = new AuthService(repo, encoder, jwt, Mappers.getMapper(UsuarioMapper.class), clock,
             sessoes, tokens, empresas);
 
     @org.junit.jupiter.api.BeforeEach
     void ativaEmpresa() {
-        when(empresas.existsByIdAndAtivoTrue(ID_INICIAL)).thenReturn(true);
+        when(empresas.findByEmpresaId(ID_INICIAL)).thenReturn(Optional.of(Assinatura.interna(Empresa.inicial("Sintética"))));
     }
 
     @Test
@@ -181,6 +185,39 @@ class AuthServiceTest {
         revogada.revogar(clock.instant());
         when(sessoes.bloquear(revogada.getId(), ID_INICIAL, u.getId())).thenReturn(Optional.of(revogada));
         assertThatThrownBy(() -> service.autenticar(u.getId(), revogada.getId()))
+                .isInstanceOf(AutenticacaoException.class);
+    }
+
+    @Test
+    void cobrancaEmiteBearerRestritoSemRefreshEPerdeValidadeComAtivacao() {
+        var empresa = Empresa.aguardandoAtivacao("Cliente sintético", null, null,
+                new EnderecoCadastral("01000000", "Rua Sintética", "1", null, "Bairro", "Cidade", "SP"));
+        var assinatura = Assinatura.pendente(empresa);
+        var admin = new Usuario(empresa.getId(), "Admin sintético", "admin@example.invalid", "hash-sintetico",
+                Perfil.ADMIN, null);
+        var dados = new UsuariosDto.Login(admin.getEmail(), "senha-sintetica");
+        when(empresas.findByEmpresaId(empresa.getId())).thenReturn(Optional.of(assinatura));
+        when(repo.bloquearPorEmail(admin.getEmail())).thenReturn(Optional.of(admin));
+        when(repo.bloquearIdentidade(admin.getId())).thenReturn(Optional.of(admin));
+        when(encoder.matches(dados.senha(), admin.getSenhaHash())).thenReturn(true);
+        when(sessoes.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(jwt.encode(any())).thenAnswer(i -> {
+            JwtEncoderParameters params = i.getArgument(0);
+            assertThat(params.getClaims().getClaims()).containsEntry("cobranca", true);
+            assertThat(params.getClaims().getExpiresAt()).isEqualTo(clock.instant().plusSeconds(300));
+            return Jwt.withTokenValue("cobranca-sintetica").header("alg", "HS256").subject(admin.getId().toString()).build();
+        });
+
+        assertThatThrownBy(() -> service.login(dados)).isInstanceOf(AutenticacaoException.class);
+        assertThat(service.loginCobranca(dados).expiresIn()).isEqualTo(300);
+        var captor = ArgumentCaptor.forClass(Sessao.class);
+        verify(sessoes).save(captor.capture());
+        verifyNoInteractions(tokens);
+        var sessao = captor.getValue();
+        when(sessoes.bloquear(sessao.getId(), empresa.getId(), admin.getId())).thenReturn(Optional.of(sessao));
+        assertThat(service.autenticarCobranca(admin.getId(), sessao.getId())).isSameAs(admin);
+        assinatura.concederVip(clock.instant(), null);
+        assertThatThrownBy(() -> service.autenticarCobranca(admin.getId(), sessao.getId()))
                 .isInstanceOf(AutenticacaoException.class);
     }
 

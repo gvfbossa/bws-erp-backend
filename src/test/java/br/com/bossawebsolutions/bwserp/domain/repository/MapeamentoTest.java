@@ -2,6 +2,8 @@ package br.com.bossawebsolutions.bwserp.domain.repository;
 
 import static org.assertj.core.api.Assertions.*;
 
+import br.com.bossawebsolutions.bwserp.domain.entity.Assinatura;
+import br.com.bossawebsolutions.bwserp.domain.entity.AuditoriaAdministrativa;
 import br.com.bossawebsolutions.bwserp.domain.entity.Cliente;
 import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
 import br.com.bossawebsolutions.bwserp.domain.entity.ItemVenda;
@@ -41,6 +43,7 @@ class MapeamentoTest {
                 .addAnnotatedClass(MovEstoque.class).addAnnotatedClass(Venda.class).addAnnotatedClass(ItemVenda.class)
                 .addAnnotatedClass(Pagamento.class).addAnnotatedClass(Sessao.class)
                 .addAnnotatedClass(RefreshToken.class).addAnnotatedClass(RecuperacaoSenha.class)
+                .addAnnotatedClass(Assinatura.class).addAnnotatedClass(AuditoriaAdministrativa.class)
                 .buildMetadata().buildSessionFactory()) {
             try (var em = sf.createEntityManager()) {
                 assertThat(sf.getMetamodel().entity(Cliente.class).getVersion(long.class).getName())
@@ -48,7 +51,7 @@ class MapeamentoTest {
                 // Proxies gerados pelo Hibernate devem ler o identificador sem SQL.
                 for (var entidade : new Class<?>[] { Empresa.class, Usuario.class, Produto.class, Cliente.class, Lote.class,
                         MovEstoque.class, Venda.class, ItemVenda.class, Pagamento.class, Sessao.class, RefreshToken.class,
-                        RecuperacaoSenha.class }) {
+                        RecuperacaoSenha.class, Assinatura.class }) {
                     var id = UUID.randomUUID();
                     var proxy = (Registro) em.getReference(entidade, id);
                     assertThat(Hibernate.isInitialized(proxy)).isFalse();
@@ -61,10 +64,11 @@ class MapeamentoTest {
                 }
                 for (var repo : new Class<?>[] { UsuarioRepository.class, ProdutoRepository.class, LoteRepository.class,
                         VendaRepository.class, PagamentoRepository.class, SessaoRepository.class,
-                        RefreshTokenRepository.class, RecuperacaoSenhaRepository.class }) {
+                        RefreshTokenRepository.class, RecuperacaoSenhaRepository.class, AssinaturaRepository.class,
+                        AuditoriaAdministrativaRepository.class }) {
                     for (var method : repo.getMethods()) {
                         var q = method.getAnnotation(Query.class);
-                        if (q == null) {
+                        if (q == null || q.nativeQuery()) {
                             continue;
                         }
                         if (method.isAnnotationPresent(Modifying.class)) {

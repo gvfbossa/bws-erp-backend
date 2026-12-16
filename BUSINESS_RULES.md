@@ -99,3 +99,25 @@ Usuários ativos podem redefinir sua senha também enquanto a empresa aguarda
 ativação. A recuperação exige token temporário de uso único e revoga todas as
 sessões do titular na transação da troca de senha. A atividade da empresa
 segue sendo verificada nos fluxos de autenticação.
+
+## Fase 05 — Bloco 05.1 — elegibilidade por assinatura
+
+A atividade administrativa da empresa é independente da cobertura comercial.
+O tenant INTERNA tem gratuidade permanente. VIP tem início em UTC e término
+opcional, exclusivo. COMERCIAL libera acesso até o fim da cobertura paga. A
+carência de 72 horas começa ao término da cobertura paga e se aplica
+exclusivamente à renovação inadimplente. Cancelamento voluntário encerra o
+acesso ao término da cobertura paga.
+
+Conceder VIP ativa o tenant aguardando ativação. Um tenant já desativado
+administrativamente permanece desativado. Expirar ou revogar VIP mantém o
+tenant, seus dados e a modalidade com situação SEM_COBERTURA. A trilha registra
+o fim efetivo e nenhuma cobrança é iniciada. A próxima entrada em uma
+gratuidade descontínua ou reativada exige autenticação válida. A autorização
+curta de cobrança permite ao ADMIN ativo consultar a própria assinatura quando
+a empresa está pendente ou bloqueada comercialmente.
+
+SUPER_ADMIN administra assinaturas e indicadores da plataforma. ADMIN e
+VENDEDOR operam comercialmente apenas no próprio tenant. As duas contas de
+plataforma são permanentes e ficam no tenant INTERNA. A recuperação pública de
+senha segue disponível para os demais perfis.

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Banco descartável dos gates PostgreSQL da Fase 04. Sem downloads ou volumes.
+# Banco descartável dos gates PostgreSQL do backend. Sem downloads ou volumes.
 set +x
 set -euo pipefail
 umask 077
@@ -23,6 +23,9 @@ if [[ -n "$run_dir" ]]; then
         "$project/target/f044a-external")
             testes=PostgresContasPublicasIT,PostgresFlywayIT,PostgresSessionIT,PostgresMultiempresaIT,PostgresBootstrapIT
             ;;
+        "$project/target/f051-external")
+            testes=PostgresAssinaturasIT,PostgresFlywayIT,PostgresContasPublicasIT,PostgresMultiempresaIT
+            ;;
         *) fail 'Diretório de homologação inválido.' ;;
     esac
     state="$run_dir/active"
@@ -31,12 +34,13 @@ if [[ -n "$run_dir" ]]; then
 fi
 
 case "${1:-}" in
-    multiempresa|contas-publicas)
+    multiempresa|contas-publicas|assinaturas)
         [[ -z "$run_dir" ]] || fail 'O gate gera seu próprio diretório.'
-        run_parent="$project/target/f042a-external"
-        if [[ "$1" == contas-publicas ]]; then
-            run_parent="$project/target/f044a-external"
-        fi
+        case "$1" in
+            multiempresa) run_parent="$project/target/f042a-external" ;;
+            contas-publicas) run_parent="$project/target/f044a-external" ;;
+            assinaturas) run_parent="$project/target/f051-external" ;;
+        esac
         mkdir -p "$run_parent"
         run_dir=$(mktemp -d "$run_parent/run.XXXXXXXX")
         encerrar() {
@@ -201,5 +205,5 @@ PYDIAG
         rmdir -- "$state"
         printf '%s\n' 'Container exclusivo encerrado; storage tmpfs descartado. Nenhum volume removido.'
         ;;
-    *) fail 'Uso: bash HOMOLOGAR_POSTGRES_F041A.sh multiempresa|contas-publicas|start|test|diagnose|stop' ;;
+    *) fail 'Uso: bash HOMOLOGAR_POSTGRES_F041A.sh multiempresa|contas-publicas|assinaturas|start|test|diagnose|stop' ;;
 esac

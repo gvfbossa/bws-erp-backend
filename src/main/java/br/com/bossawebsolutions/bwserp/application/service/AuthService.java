@@ -7,7 +7,8 @@ import br.com.bossawebsolutions.bwserp.application.mapper.UsuarioMapper;
 import br.com.bossawebsolutions.bwserp.domain.entity.RefreshToken;
 import br.com.bossawebsolutions.bwserp.domain.entity.Sessao;
 import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
-import br.com.bossawebsolutions.bwserp.domain.repository.EmpresaRepository;
+import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
+import br.com.bossawebsolutions.bwserp.domain.repository.AssinaturaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.RefreshTokenRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.SessaoRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
@@ -35,7 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class AuthService {
 
     private final UsuarioRepository repo;
-    private final EmpresaRepository empresas;
+    private final AssinaturaRepository assinaturas;
     private final PasswordEncoder encoder;
     private final JwtEncoder jwt;
     private final UsuarioMapper mapper;
@@ -46,7 +47,8 @@ public class AuthService {
     private final String dummy;
 
     public AuthService(UsuarioRepository repo, PasswordEncoder encoder, JwtEncoder jwt, UsuarioMapper mapper,
-            Clock clock, SessaoRepository sessoes, RefreshTokenRepository tokens, EmpresaRepository empresas) {
+            Clock clock, SessaoRepository sessoes, RefreshTokenRepository tokens,
+            AssinaturaRepository assinaturas) {
         this.repo = repo;
         this.encoder = encoder;
         this.jwt = jwt;
@@ -54,25 +56,46 @@ public class AuthService {
         this.clock = clock;
         this.sessoes = sessoes;
         this.tokens = tokens;
-        this.empresas = empresas;
+        this.assinaturas = assinaturas;
         dummy = encoder.encode(UUID.randomUUID().toString());
     }
 
     @Transactional
     public SessaoEmitida login(UsuariosDto.Login d) {
+        var usuario = validarCredenciais(d);
+        var agora = clock.instant();
+        var assinatura = assinaturas.findByEmpresaId(usuario.getEmpresaId())
+                .filter(a -> a.elegivel(agora)).orElseThrow(AuthService::credenciaisInvalidas);
+        var sessao = sessoes.save(Sessao.comercial(usuario.getEmpresaId(), usuario.getId(), agora,
+                assinatura.getGeracaoAcesso()));
+        return emitir(usuario, sessao, agora);
+    }
+
+    @Transactional
+    public UsuariosDto.TokenCobranca loginCobranca(UsuariosDto.Login d) {
+        var usuario = validarCredenciais(d);
+        var agora = clock.instant();
+        if (usuario.getPerfil() != Perfil.ADMIN) {
+            throw credenciaisInvalidas();
+        }
+        var assinatura = assinaturas.findByEmpresaId(usuario.getEmpresaId())
+                .filter(a -> a.permiteCobranca(agora)).orElseThrow(AuthService::credenciaisInvalidas);
+        var sessao = sessoes.save(Sessao.cobranca(usuario.getEmpresaId(), usuario.getId(), agora,
+                assinatura.getGeracaoAcesso()));
+        return new UsuariosDto.TokenCobranca(emitirBearer(usuario, sessao, agora, true, 300), 300);
+    }
+
+    private Usuario validarCredenciais(UsuariosDto.Login d) {
         if (d.senha().getBytes(StandardCharsets.UTF_8).length > 72) {
             throw credenciaisInvalidas();
         }
         // A leitura já bloqueada evita snapshots obsoletos após uma edição administrativa.
         var usuario = repo.bloquearPorEmail(UsuarioService.normalizar(d.email()));
         boolean senha = encoder.matches(d.senha(), usuario.map(Usuario::getSenhaHash).orElse(dummy));
-        if (!senha || usuario.isEmpty() || !usuario.get().isAtivo()
-                || !empresas.existsByIdAndAtivoTrue(usuario.get().getEmpresaId())) {
+        if (!senha || usuario.isEmpty() || !usuario.get().isAtivo()) {
             throw credenciaisInvalidas();
         }
-        var agora = clock.instant();
-        var sessao = sessoes.save(new Sessao(usuario.get().getEmpresaId(), usuario.get().getId(), agora));
-        return emitir(usuario.get(), sessao, agora);
+        return usuario.get();
     }
 
     /** O commit da revogação precede o 401, mesmo com transação chamadora. */
@@ -91,7 +114,7 @@ public class AuthService {
             throw naoAutenticado();
         }
         var usuario = repo.findByIdAndEmpresaId(sessao.getUsuarioId(), sessao.getEmpresaId()).orElseThrow(AuthService::naoAutenticado);
-        if (!usuario.isAtivo() || !empresas.existsByIdAndAtivoTrue(usuario.getEmpresaId())) {
+        if (!acessoValido(usuario, sessao, agora, false)) {
             sessao.revogar(agora);
             throw naoAutenticado();
         }
@@ -124,18 +147,37 @@ public class AuthService {
         sessoes.revogarTodas(sessao.getEmpresaId(), sessao.getUsuarioId(), agora);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = AutenticacaoException.class)
     public Usuario autenticar(UUID usuarioId, UUID sessaoId) {
+        return autenticar(usuarioId, sessaoId, false);
+    }
+
+    @Transactional(noRollbackFor = AutenticacaoException.class)
+    public Usuario autenticarCobranca(UUID usuarioId, UUID sessaoId) {
+        return autenticar(usuarioId, sessaoId, true);
+    }
+
+    private Usuario autenticar(UUID usuarioId, UUID sessaoId, boolean cobranca) {
         // Todas as mutações seguem usuário -> sessão, inclusive atividade e logout.
         var usuario = repo.bloquearIdentidade(usuarioId).orElseThrow(AuthService::naoAutenticado);
         var sessao = sessoes.bloquear(sessaoId, usuario.getEmpresaId(), usuarioId).orElseThrow(AuthService::naoAutenticado);
         var agora = clock.instant();
-        if (!usuario.isAtivo() || !sessao.valida(agora)
-                || !empresas.existsByIdAndAtivoTrue(usuario.getEmpresaId())) {
+        if (!sessao.valida(agora) || !acessoValido(usuario, sessao, agora, cobranca)) {
+            sessao.revogar(agora);
             throw naoAutenticado();
         }
         sessao.registrarAtividade(agora);
         return usuario;
+    }
+
+    private boolean acessoValido(Usuario usuario, Sessao sessao, Instant agora, boolean cobranca) {
+        if (!usuario.isAtivo() || (cobranca && usuario.getPerfil() != Perfil.ADMIN)) {
+            return false;
+        }
+        return assinaturas.findByEmpresaId(usuario.getEmpresaId())
+                .filter(a -> sessao.correspondeAoAcesso(cobranca, a.getGeracaoAcesso()))
+                .map(a -> cobranca ? a.permiteCobranca(agora) : a.elegivel(agora))
+                .orElse(false);
     }
 
     private Sessao bloquearPorToken(String digest) {
@@ -151,12 +193,19 @@ public class AuthService {
         random.nextBytes(bytes);
         String refresh = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         tokens.save(new RefreshToken(sessao, digest(refresh), agora));
+        String access = emitirBearer(usuario, sessao, agora, false, 900);
+        return new SessaoEmitida(new UsuariosDto.Token(access, 900, mapper.view(usuario)), refresh);
+    }
+
+    private String emitirBearer(Usuario usuario, Sessao sessao, Instant agora, boolean cobranca, long segundos) {
         var claims = JwtClaimsSet.builder().issuer("bwserp").audience(List.of("bwserp-api"))
                 .subject(usuario.getId().toString()).claim("sid", sessao.getId().toString())
-                .issuedAt(agora).expiresAt(agora.plusSeconds(900)).build();
-        String access = jwt.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
+                .issuedAt(agora).expiresAt(agora.plusSeconds(segundos));
+        if (cobranca) {
+            claims.claim("cobranca", true);
+        }
+        return jwt.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims.build()))
                 .getTokenValue();
-        return new SessaoEmitida(new UsuariosDto.Token(access, 900, mapper.view(usuario)), refresh);
     }
 
     public static String digest(String token) {

@@ -28,15 +28,16 @@ class EncapsulamentoTest {
 
     private final Instant instante = Instant.parse("2026-12-07T12:00:00Z");
 
-    static Stream<Class<? extends Registro>> entidades() {
+    static Stream<Class<?>> entidades() {
         return Stream.of(Registro.class, RegistroEmpresa.class, Empresa.class, Usuario.class, Cliente.class, Produto.class,
                 Lote.class, MovEstoque.class,
-                Venda.class, ItemVenda.class, Pagamento.class, Sessao.class, RefreshToken.class, RecuperacaoSenha.class);
+                Venda.class, ItemVenda.class, Pagamento.class, Sessao.class, RefreshToken.class, RecuperacaoSenha.class, Assinatura.class,
+                AuditoriaAdministrativa.class);
     }
 
     @ParameterizedTest
     @MethodSource("entidades")
-    void camposPrivadosConstrutorJpaProtegidoESemSetters(Class<? extends Registro> entidade) throws Exception {
+    void camposPrivadosConstrutorJpaProtegidoESemSetters(Class<?> entidade) throws Exception {
         assertThat(Modifier.isFinal(entidade.getModifiers())).isFalse();
         assertThat(Modifier.isProtected(entidade.getDeclaredConstructor().getModifiers())).isTrue();
         assertThat(Arrays.stream(entidade.getDeclaredFields()).filter(f -> !Modifier.isStatic(f.getModifiers())))

@@ -27,6 +27,13 @@ final class PostgresFixtures {
         this.operatorId = operatorId;
     }
 
+    static void cobrirEmpresa(JdbcTemplate jdbc, UUID empresaId) {
+        jdbc.update("""
+                insert into assinatura (id, empresa_id, created_at, updated_at, modalidade, situacao, pago_ate)
+                values (?, ?, now(), now(), 'COMERCIAL', 'ATIVA', timestamptz '2100-01-01 UTC')
+                """, UUID.randomUUID(), empresaId);
+    }
+
     UUID produto() {
         return produto("SKU-" + UUID.randomUUID().toString().replace("-", "").toUpperCase(Locale.ROOT));
     }

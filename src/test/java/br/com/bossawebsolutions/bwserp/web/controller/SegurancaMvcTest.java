@@ -26,6 +26,7 @@ import br.com.bossawebsolutions.bwserp.application.service.ClienteService;
 import br.com.bossawebsolutions.bwserp.application.service.DashboardService;
 import br.com.bossawebsolutions.bwserp.application.service.EstoqueService;
 import br.com.bossawebsolutions.bwserp.application.service.OperacaoService;
+import br.com.bossawebsolutions.bwserp.application.service.PlataformaService;
 import br.com.bossawebsolutions.bwserp.application.service.ProdutoService;
 import br.com.bossawebsolutions.bwserp.application.service.RecuperacaoSenhaService;
 import br.com.bossawebsolutions.bwserp.application.service.UsuarioService;
@@ -35,6 +36,7 @@ import br.com.bossawebsolutions.bwserp.config.OpenApiConfig;
 import br.com.bossawebsolutions.bwserp.config.SegurancaConfig;
 import br.com.bossawebsolutions.bwserp.domain.enums.Canal;
 import br.com.bossawebsolutions.bwserp.domain.enums.Forma;
+import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
 import br.com.bossawebsolutions.bwserp.domain.enums.StatusFinanceiro;
 import br.com.bossawebsolutions.bwserp.domain.enums.StatusPagamento;
@@ -91,7 +93,7 @@ import tools.jackson.databind.node.ObjectNode;
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @WebMvcTest(controllers = { AuthController.class, UsuariosController.class, ProdutoController.class,
         ClienteController.class, EstoqueController.class, VendaController.class, DashboardController.class,
-        OperacaoController.class, ContaPublicaController.class })
+        OperacaoController.class, ContaPublicaController.class, AssinaturaController.class, PlataformaController.class })
 @Import({ AuthCookieFilter.class, SegurancaConfig.class, LoginLimiter.class, ContaPublicaLimiter.class, Erros.class,
         ErrosSeguranca.class, OpenApiConfig.class, JsonConfig.class })
 @ImportAutoConfiguration({ SpringDocConfiguration.class, SpringDocWebMvcConfiguration.class,
@@ -101,7 +103,7 @@ import tools.jackson.databind.node.ObjectNode;
         "bwserp.cors-origins=http://localhost:4200" })
 @MockitoBean(types = { UsuarioService.class, AuthService.class, ProdutoService.class, ClienteService.class,
         EstoqueService.class, VendaService.class, DashboardService.class, OperacaoService.class,
-        CadastroEmpresaService.class, RecuperacaoSenhaService.class })
+        CadastroEmpresaService.class, RecuperacaoSenhaService.class, PlataformaService.class })
 class SegurancaMvcTest {
 
     private final AuthCookieFilter cookies;
@@ -169,6 +171,33 @@ class SegurancaMvcTest {
         return token(perfil, Instant.now().plusSeconds(900));
     }
 
+    @Test
+    void plataformaECobrancaNaoRecebemAutoridadeComercial() throws Exception {
+        var permanente = Usuario.permanente(id, "Plataforma sintética", "plataforma@example.invalid", "hash-sintetico");
+        doReturn(permanente).when(auth).autenticar(eq(id), eq(id));
+        var claims = JwtClaimsSet.builder().issuer("bwserp").audience(List.of("bwserp-api")).subject(id.toString())
+                .claim("sid", id.toString()).issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(300));
+        var header = JwsHeader.with(MacAlgorithm.HS256).build();
+        String plataforma = "Bearer " + encoder.encode(JwtEncoderParameters.from(header, claims.build())).getTokenValue();
+
+        mvc.perform(get("/api/v1/plataforma/indicadores").header("Authorization", plataforma))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(get("/api/v1/produtos").header("Authorization", plataforma)).andExpect(status().isForbidden());
+
+        var admin = EntidadesFixture.identificar(EntidadesFixture.usuario(Perfil.ADMIN), id);
+        doReturn(admin).when(auth).autenticarCobranca(id, id);
+        String cobranca = "Bearer " + encoder.encode(
+                JwtEncoderParameters.from(header, claims.claim("cobranca", true).build())).getTokenValue();
+        mvc.perform(get("/api/v1/assinatura").header("Authorization", cobranca))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(get("/api/v1/usuarios").header("Authorization", cobranca)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/auth/me").header("Authorization", cobranca)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/plataforma/indicadores").header("Authorization", cobranca))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/plataforma/indicadores").header("Authorization", "Bearer " + token(Perfil.ADMIN)))
+                .andExpect(status().isForbidden());
+    }
+
     private RequestPostProcessor antiforgery() {
         return request -> {
             if (request.getRequestURI().equals("/api/v1/auth/login")) {
@@ -227,9 +256,17 @@ class SegurancaMvcTest {
             assertThat(respostas.path("405").path("headers").has("Allow")).isTrue();
             assertThat(respostas.has("415")).isEqualTo(operacao.getValue().has("requestBody"));
             assertThat(respostas.has("429")).isEqualTo(List.of("/api/v1/auth/login", ContaPublicaController.CADASTRO,
-                    ContaPublicaController.SOLICITACAO, ContaPublicaController.REDEFINICAO).contains(path.getKey()));
+                    ContaPublicaController.SOLICITACAO, ContaPublicaController.REDEFINICAO, AssinaturaController.ACESSO)
+                    .contains(path.getKey()));
         }));
-        assertThat(api.path("paths").size()).isEqualTo(28);
+        assertThat(api.path("paths").size()).isEqualTo(35);
+        var acesso = api.path("paths").path(AssinaturaController.ACESSO).path("post");
+        assertThat(acesso.path("security").isArray()).isTrue();
+        assertThat(acesso.path("security").size()).isZero();
+        assertThat(acesso.path("responses").path("200").path("headers").has("Set-Cookie")).isFalse();
+        var concessao = api.path("paths").path("/api/v1/plataforma/empresas/{id}/vip/concessao").path("post");
+        assertThat(concessao.path("parameters").toString()).contains("Idempotency-Key");
+        assertThat(concessao.path("responses").path("200").has("content")).isFalse();
         var cadastro = api.path("components").path("schemas").path("CadastroEmpresaPublico");
         assertThat(cadastro.path("additionalProperties").asBoolean()).isFalse();
         assertThat(cadastro.path("if").path("properties").path("cadastrarComoEmpresa").path("const").asBoolean()).isTrue();
@@ -708,7 +745,7 @@ class SegurancaMvcTest {
     }
 
     @ParameterizedTest
-    @EnumSource(Perfil.class)
+    @EnumSource(value = Perfil.class, names = {"ADMIN", "VENDEDOR"})
     void clienteExpoeVersaoNaCriacaoConsultaListaEEdicao(Perfil perfil) throws Exception {
         var inicial = new ClienteDto.View(id, "Cliente sintético", null, null, TipoCliente.OUTRO, true, 0);
         var atualizado = new ClienteDto.View(id, "Cliente sintético", null, null, TipoCliente.OUTRO, false, 1);
