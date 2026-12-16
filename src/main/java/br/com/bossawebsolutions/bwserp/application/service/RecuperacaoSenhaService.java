@@ -100,7 +100,7 @@ public class RecuperacaoSenhaService {
 
     @Transactional
     public void redefinir(Redefinicao dados) {
-        SenhaBcrypt.validarLimite(dados.senha());
+        SenhaBcrypt.validarNova(dados.senha());
         if (!dados.token().matches("[A-Za-z0-9_-]{43}")) {
             throw tokenInvalido();
         }

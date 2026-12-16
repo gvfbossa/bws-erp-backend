@@ -151,13 +151,13 @@ class PostgresBootstrapIT extends PostgresIntegrationTestSupport {
             var primeira = executor.submit(() -> {
                 barreira.await();
                 bootstrapAdminService.criarAdministradorSeNecessario("Empresa sintética", "Administrador concorrente um", emailUm,
-                        "senha-sintetica-um");
+                        "Senha1!sintetica-um");
                 return null;
             });
             var segunda = executor.submit(() -> {
                 barreira.await();
                 bootstrapAdminService.criarAdministradorSeNecessario("Empresa sintética", "Administrador concorrente dois", emailDois,
-                        "senha-sintetica-dois");
+                        "Senha2!sintetica-dois");
                 return null;
             });
             primeira.get(20, TimeUnit.SECONDS);

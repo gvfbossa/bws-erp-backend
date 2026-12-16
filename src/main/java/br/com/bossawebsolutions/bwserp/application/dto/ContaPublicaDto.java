@@ -1,10 +1,12 @@
 package br.com.bossawebsolutions.bwserp.application.dto;
 
+import br.com.bossawebsolutions.bwserp.application.support.SenhaBcrypt;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 public final class ContaPublicaDto {
@@ -21,8 +23,14 @@ public final class ContaPublicaDto {
             @NotBlank @Email @Size(max = 254) String email,
             @Schema(description = "Telefone brasileiro com DDD, com ou sem formatação e código de país 55.")
             @NotBlank @Size(max = 24) String telefone,
-            @Schema(format = "password", description = "De 12 a 72 caracteres e no máximo 72 bytes UTF-8.")
-            @NotBlank @Size(min = 12, max = 72) String senha,
+            @Schema(format = "password", minLength = SenhaBcrypt.MINIMO, maxLength = SenhaBcrypt.MAXIMO,
+                    description = SenhaBcrypt.ORIENTACAO)
+            @NotBlank(message = SenhaBcrypt.ORIENTACAO)
+            @Pattern(regexp = SenhaBcrypt.PADRAO, message = SenhaBcrypt.ORIENTACAO)
+            @Size.List({
+                @Size(min = SenhaBcrypt.MINIMO, message = SenhaBcrypt.ORIENTACAO),
+                @Size(max = SenhaBcrypt.MAXIMO, message = SenhaBcrypt.MUITO_LONGA)
+            }) String senha,
             @Schema(types = {"boolean", "null"}, defaultValue = "false",
                     description = "Informe true para PJ. False, nulo ou omissão cadastra PF.")
             Boolean cadastrarComoEmpresa,
@@ -72,8 +80,14 @@ public final class ContaPublicaDto {
     public record Redefinicao(
             @Schema(pattern = "^[A-Za-z0-9_-]{43}$", description = "Token recebido por e-mail.")
             @NotBlank @Size(max = 43) String token,
-            @Schema(format = "password", description = "De 12 a 72 caracteres e no máximo 72 bytes UTF-8.")
-            @NotBlank @Size(min = 12, max = 72) String senha) {
+            @Schema(format = "password", minLength = SenhaBcrypt.MINIMO, maxLength = SenhaBcrypt.MAXIMO,
+                    description = SenhaBcrypt.ORIENTACAO)
+            @NotBlank(message = SenhaBcrypt.ORIENTACAO)
+            @Pattern(regexp = SenhaBcrypt.PADRAO, message = SenhaBcrypt.ORIENTACAO)
+            @Size.List({
+                @Size(min = SenhaBcrypt.MINIMO, message = SenhaBcrypt.ORIENTACAO),
+                @Size(max = SenhaBcrypt.MAXIMO, message = SenhaBcrypt.MUITO_LONGA)
+            }) String senha) {
 
         @Override
         public String toString() {

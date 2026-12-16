@@ -58,10 +58,10 @@ class UsuarioServiceTest {
     @Test
     void normalizaEmailEHashNaoSaiNoDto() {
         autorizaAdmin();
-        when(encoder.encode("senha-sintetica-longa")).thenReturn("valor-sintetico");
+        when(encoder.encode("Senha1!longa")).thenReturn("valor-sintetico");
         when(repo.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
         var view = service.criar(admin, new UsuariosDto.Criar(" Operador ", "TESTE@example.invalid",
-                "senha-sintetica-longa", Perfil.VENDEDOR));
+                "Senha1!longa", Perfil.VENDEDOR));
         assertThat(view.email()).isEqualTo("teste@example.invalid");
         assertThat(view.nome()).isEqualTo("Operador");
         verify(repo).saveAndFlush(argThat(u -> u.getSenhaHash().equals("valor-sintetico")
@@ -77,7 +77,7 @@ class UsuarioServiceTest {
 
     @Test
     void cadastroAceitaLimiteExatoDe72BytesUtf8() {
-        String senha = "á".repeat(36);
+        String senha = "Aa1!" + "á".repeat(34);
         autorizaAdmin();
         when(encoder.encode(senha)).thenReturn("sintetico");
         when(repo.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));

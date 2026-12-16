@@ -61,8 +61,8 @@ import tools.jackson.databind.json.JsonMapper;
 @MockitoBean(types = EmailRecuperacao.class)
 class PostgresContasPublicasIT extends PostgresIntegrationTestSupport {
 
-    private static final String SENHA = "senha-inicial-sintetica";
-    private static final String NOVA_SENHA = "senha-alterada-sintetica";
+    private static final String SENHA = "Senha1!inicial";
+    private static final String NOVA_SENHA = "Senha2!alterada";
 
     private final MockMvc mvc;
     private final JsonMapper json;
@@ -243,7 +243,7 @@ class PostgresContasPublicasIT extends PostgresIntegrationTestSupport {
     void redefinicoesConcorrentesConsomemOTokenUmaVez() throws Exception {
         var titular = criarUsuario();
         String token = solicitar(titular);
-        String outraSenha = "outra-senha-sintetica";
+        String outraSenha = "Senha3!outra";
         var respostas = concorrer(() -> usuarios.bloquearIdentidade(titular.getId()).orElseThrow(),
                 () -> enviar(REDEFINICAO, new Redefinicao(token, NOVA_SENHA)),
                 () -> enviar(REDEFINICAO, new Redefinicao(token, outraSenha)));

@@ -272,7 +272,7 @@ def servir(modo, stripe, execucao, runtime, env, continuar):
     contas = {}
     for papel in ("admin", "super_admin_1", "super_admin_2"):
         email = f"{papel.replace('_', '-')}-056@example.invalid"
-        senha = secrets.token_urlsafe(32)
+        senha = "Aa1!" + secrets.token_urlsafe(32)
         prefixo = f"BWSERP_{papel.upper()}"
         backend_env |= {
             f"{prefixo}_NOME": f"Operador sintético {papel}",

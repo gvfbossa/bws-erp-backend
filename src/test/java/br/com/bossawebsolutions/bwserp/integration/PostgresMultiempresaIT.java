@@ -56,7 +56,7 @@ import tools.jackson.databind.json.JsonMapper;
 class PostgresMultiempresaIT extends PostgresIntegrationTestSupport {
 
     private static final String API = "/api/v1";
-    private static final String SENHA = "senha-multiempresa-sintetica";
+    private static final String SENHA = "Senha1!multiempresa";
     private static final String MOTIVO = "{\"motivo\":\"Correção sintética\"}";
     private static final String PAGAMENTO = "{\"forma\":\"PIX\",\"valor\":2}";
 

@@ -1,6 +1,7 @@
 package br.com.bossawebsolutions.bwserp.application.service;
 
 import br.com.bossawebsolutions.bwserp.application.dto.UsuariosDto;
+import br.com.bossawebsolutions.bwserp.application.support.SenhaBcrypt;
 import br.com.bossawebsolutions.bwserp.domain.entity.Assinatura;
 import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
 import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
@@ -10,7 +11,6 @@ import br.com.bossawebsolutions.bwserp.domain.repository.AssinaturaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.EmpresaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import jakarta.validation.Validator;
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -87,7 +87,7 @@ public class BootstrapSuperAdminService {
             return;
         }
         if (usuarios.existsByEmail(email) || !validator.validate(conta).isEmpty()
-                || conta.senha().getBytes(StandardCharsets.UTF_8).length > 72) {
+                || SenhaBcrypt.excedeLimite(conta.senha())) {
             throw configuracaoInvalida();
         }
 

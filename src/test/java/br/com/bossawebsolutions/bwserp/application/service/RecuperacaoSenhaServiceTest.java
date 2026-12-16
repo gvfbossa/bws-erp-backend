@@ -44,7 +44,7 @@ class RecuperacaoSenhaServiceTest {
 
     private static final String ENDERECO = "sintetico@example.invalid";
     private static final String TOKEN = "A".repeat(43);
-    private static final String NOVA_SENHA = "nova-senha-sintetica";
+    private static final String NOVA_SENHA = "Senha1!nova";
     private static final Instant AGORA = Instant.parse("2030-01-01T12:00:00Z");
 
     private final Clock clock = Clock.fixed(AGORA, ZoneOffset.UTC);

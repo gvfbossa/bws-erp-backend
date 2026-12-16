@@ -34,6 +34,7 @@ import br.com.bossawebsolutions.bwserp.application.service.RecuperacaoSenhaServi
 import br.com.bossawebsolutions.bwserp.application.service.UsuarioService;
 import br.com.bossawebsolutions.bwserp.application.service.VendaService;
 import br.com.bossawebsolutions.bwserp.application.service.WebhookStripeService;
+import br.com.bossawebsolutions.bwserp.application.support.SenhaBcrypt;
 import br.com.bossawebsolutions.bwserp.config.JsonConfig;
 import br.com.bossawebsolutions.bwserp.config.OpenApiConfig;
 import br.com.bossawebsolutions.bwserp.config.SegurancaConfig;
@@ -347,6 +348,14 @@ class SegurancaMvcTest {
         assertThat(clienteView.path("required").toString()).contains("version");
         assertThat(api.path("components").path("schemas").path("ClienteCriar").path("properties").has("version"))
                 .isFalse();
+        var esquemas = api.path("components").path("schemas");
+        for (String nome : List.of("CadastroEmpresaPublico", "RedefinicaoSenha", "UsuarioCriar")) {
+            var senha = esquemas.path(nome).path("properties").path("senha");
+            assertThat(senha.path("minLength").asInt()).isEqualTo(SenhaBcrypt.MINIMO);
+            assertThat(senha.path("maxLength").asInt()).isEqualTo(SenhaBcrypt.MAXIMO);
+            assertThat(senha.path("description").asString()).isEqualTo(SenhaBcrypt.ORIENTACAO);
+        }
+        assertThat(esquemas.path("UsuarioLogin").path("properties").path("senha").path("minLength").asInt()).isZero();
         Assertions.assertThat(json).doesNotContain("senhaHash", "senha_hash", "payloadHash");
         Files.writeString(Path.of("target/openapi.json"), json);
     }
@@ -365,9 +374,27 @@ class SegurancaMvcTest {
                 .andExpect(header().string("Cache-Control", "no-store"));
         verify(recuperacaoSenha).solicitar("sintetico@example.invalid");
         mvc.perform(post(ContaPublicaController.REDEFINICAO).contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(Map.of("token", "A".repeat(43), "senha", "senha-sintetica-nova"))))
+                .content(json.writeValueAsString(Map.of("token", "A".repeat(43), "senha", "Senha1!nova"))))
                 .andExpect(status().isNoContent()).andExpect(header().doesNotExist("Set-Cookie"));
         verify(recuperacaoSenha).redefinir(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Aa1!abc", "aa1!abcd", "AA1!ABCD", "Aa!!abcd", "Aa11abcd", "Aa1 abcd"})
+    void novasSenhasAplicamAMesmaRegraNosTresEndpoints(String senha) throws Exception {
+        var cadastro = (ObjectNode) json.readTree(cadastroPublicoJson(""));
+        cadastro.put("senha", senha);
+        mvc.perform(post(ContaPublicaController.CADASTRO).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(cadastro)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.senha").value(SenhaBcrypt.ORIENTACAO));
+        mvc.perform(post(ContaPublicaController.REDEFINICAO).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("token", "A".repeat(43), "senha", senha))))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.senha").value(SenhaBcrypt.ORIENTACAO));
+        mvc.perform(post("/api/v1/usuarios").header("Authorization", "Bearer " + token(Perfil.ADMIN))
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(
+                        new UsuariosDto.Criar("Operador sintético", "teste@example.invalid", senha, Perfil.VENDEDOR))))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.senha").value(SenhaBcrypt.ORIENTACAO));
+        verifyNoInteractions(cadastroPublico, recuperacaoSenha, usuarios);
     }
 
     @ParameterizedTest
@@ -413,7 +440,7 @@ class SegurancaMvcTest {
     private static String cadastroPublicoJson(String extra) {
         return """
                 {"nomeResponsavel":"Pessoa Responsável Sintética","cpf":"012.345.678-90",
-                 "email":"sintetico@example.invalid","telefone":"(11) 90000-0000","senha":"senha-sintetica-inicial",
+                 "email":"sintetico@example.invalid","telefone":"(11) 90000-0000","senha":"Senha1!inicial",
                  "endereco":{"cep":"01000-000","logradouro":"Rua Sintética","numero":"S/N","bairro":"Centro",
                              "cidade":"Cidade Sintética","uf":"SP"}%s}
                 """.formatted(extra);

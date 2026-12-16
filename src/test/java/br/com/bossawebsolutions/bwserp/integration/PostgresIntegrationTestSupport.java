@@ -25,7 +25,7 @@ abstract class PostgresIntegrationTestSupport {
 
     private static final String ADMIN_EMAIL = "admin.it@bwserp.invalid";
 
-    private static final String ADMIN_PASSWORD = "senha-it-" + UUID.randomUUID();
+    private static final String ADMIN_PASSWORD = "Senha1!it-" + UUID.randomUUID();
 
     static final String GATE_MULTIEMPRESA = "PostgresMultiempresaIT,PostgresFlywayIT,PostgresBootstrapIT,"
             + "PostgresConstraintsIT,PostgresJpaPersistenceIT,PostgresRollbackAndFinancialIT,"

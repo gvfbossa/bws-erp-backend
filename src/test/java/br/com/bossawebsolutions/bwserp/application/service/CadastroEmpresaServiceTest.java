@@ -30,7 +30,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 class CadastroEmpresaServiceTest {
 
     private static final String EMAIL = "sintetico@example.invalid";
-    private static final String SENHA = "senha-cadastro-sintetica";
+    private static final String SENHA = "Senha1!cadastro";
     private final EmpresaRepository empresas = mock(EmpresaRepository.class);
     private final UsuarioRepository usuarios = mock(UsuarioRepository.class);
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(4);

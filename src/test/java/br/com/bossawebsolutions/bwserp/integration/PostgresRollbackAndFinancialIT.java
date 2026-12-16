@@ -316,7 +316,7 @@ class PostgresRollbackAndFinancialIT extends PostgresIntegrationTestSupport {
 
         UUID vendaId = criarVenda(cliente1.id(), produtoEscapado.id(), 1, "query-sale");
         var vendedorView = usuarioService.criar(admin, new UsuariosDto.Criar("Vendedor de consulta",
-                "query-vendedor-" + UUID.randomUUID() + "@example.invalid", "senha-sintetica-segura-123",
+                "query-vendedor-" + UUID.randomUUID() + "@example.invalid", "Senha-sintetica-segura-123",
                 Perfil.VENDEDOR));
         usuarioIds.add(vendedorView.id());
         var vendedor = new Operador(vendedorView.id(), admin.empresaId(), Perfil.VENDEDOR);

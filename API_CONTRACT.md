@@ -117,8 +117,8 @@ requisição inválida, 400/REQUISICAO_INVALIDA antes de executar o serviço.
 
 Em banco vazio, configurar `BWSERP_EMPRESA_NOME` para criar a empresa inicial.
 Quando a empresa inicial ativa ainda não tem ADMIN ativo, configurar
-`BWSERP_ADMIN_NOME`, `BWSERP_ADMIN_EMAIL` e `BWSERP_ADMIN_SENHA`. A senha tem
-12 a 72 caracteres e no máximo 72 bytes UTF-8. O email é normalizado e a senha
+`BWSERP_ADMIN_NOME`, `BWSERP_ADMIN_EMAIL` e `BWSERP_ADMIN_SENHA`. Senhas
+de contas novas seguem a política do Bloco 05.7. O email é normalizado e a senha
 é armazenada com BCrypt. O provisionamento é executado no startup sob lock
 transacional e preserva empresas e usuários existentes. Uma configuração
 obrigatória inválida produz uma mensagem segura e impede a inicialização.
@@ -277,8 +277,8 @@ e os sucessos têm corpo vazio.
   caso, deixe `razaoSocial` e `cnpj` ausentes ou nulos. O acesso comercial
   fica bloqueado e o cadastro não emite sessão.
 - Nome completo tem até 120 caracteres e razão social até 160. Email tem
-  até 254 caracteres e segue a normalização do login. A senha tem de 12 a
-  72 caracteres e no máximo 72 bytes UTF-8. CPF e CNPJ são strings com ou
+  até 254 caracteres e segue a normalização do login. A senha segue a política
+  do Bloco 05.7. CPF e CNPJ são strings com ou
   sem máscara e precisam de dígitos verificadores válidos. O CNPJ aceita
   letras de A a Z, em qualquer caixa, nas primeiras 12 posições. As duas
   últimas são dígitos. O telefone é uma string brasileira com DDD, com
@@ -365,3 +365,15 @@ As respostas usam `Cache-Control: no-store`. O detalhe próprio anuncia
 conferidas novamente no POST. O detalhe para SUPER_ADMIN não oferece ações
 do tenant. A página de retorno pode consultar o detalhe próprio para acompanhar
 a confirmação assíncrona da cobertura.
+
+## Fase 05 — Bloco 05.7 — Senhas novas
+
+Cadastro público, redefinição de senha, criação de usuários e provisionamento
+de contas novas aplicam a mesma política.
+
+> Mínimo de 8 caracteres, com letras maiúsculas e minúsculas, pelo menos um número e um caractere especial.
+
+A composição reconhece letras maiúsculas e minúsculas, dígitos decimais e
+pontuação ou símbolos Unicode. Espaços não contam como caractere especial.
+O backend mantém o limite técnico de 72 bytes UTF-8 antes de aplicar BCrypt.
+O login continua aceitando as senhas existentes dentro dos limites técnicos.

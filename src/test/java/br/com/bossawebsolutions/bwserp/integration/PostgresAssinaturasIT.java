@@ -59,7 +59,7 @@ class PostgresAssinaturasIT extends PostgresIntegrationTestSupport {
     private static final String API = "/api/v1";
     private static final String EMAIL_1 = "plataforma-um@example.invalid";
     private static final String EMAIL_2 = "plataforma-dois@example.invalid";
-    private static final String SENHA = "senha-assinaturas-sintetica";
+    private static final String SENHA = "Senha1!assinaturas";
     private static final String MOTIVO = "Validação sintética de gratuidade";
 
     private final AuthService auth;
@@ -107,7 +107,7 @@ class PostgresAssinaturasIT extends PostgresIntegrationTestSupport {
         usuarios.deleteById(colisao.getId());
 
         concorrentes(() -> provisionar(SENHA), () -> provisionar(SENHA));
-        provisionar("senha-diferente-sintetica");
+        provisionar("Senha2!diferente");
         assertThat(jdbc.queryForObject("select count(*) from usuario where perfil = 'SUPER_ADMIN'",
                 Integer.class)).isEqualTo(2);
 

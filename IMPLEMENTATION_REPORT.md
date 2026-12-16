@@ -1,5 +1,21 @@
 # BWS ERP — relatório incremental da Fase 1
 
+## Fase 05 — Bloco 07 — UX da homologação manual
+
+Senha nova exige oito caracteres e as quatro classes previstas em UX-001.
+Backend e frontend aplicam a mesma composição e o limite do BCrypt. O login
+preserva a validação de credenciais existentes. O cadastro mostra o snackbar
+de sucesso e abre o login após três segundos. A ação de Checkout ganhou
+destaque no cartão do plano, com atualização secundária e aviso de
+indisponibilidade. Cadastro, cobrança e plataforma receberam ícones Lucide
+no seletor de tema.
+
+Passaram 53 testes Maven direcionados e 44 testes Angular direcionados.
+O OpenAPI confirmou a política nas novas senhas, e o build Angular gerou
+498,53 kB iniciais. A abertura de socket de loopback foi bloqueada neste
+ambiente, deixando a revisão em navegador para o host.
+[Relatório do Bloco 07](RELATORIO_FASE_05_BLOCO_07.md).
+
 ## Fase 05 — Bloco 05.6 — preparação Stripe Sandbox
 
 O harness 05.6 reaproveita o PostgreSQL 17 isolado do 05.5, acrescenta preview

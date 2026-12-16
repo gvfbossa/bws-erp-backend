@@ -1,6 +1,7 @@
 package br.com.bossawebsolutions.bwserp.application.service;
 
 import br.com.bossawebsolutions.bwserp.application.dto.UsuariosDto;
+import br.com.bossawebsolutions.bwserp.application.support.SenhaBcrypt;
 import br.com.bossawebsolutions.bwserp.domain.entity.Assinatura;
 import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
 import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
@@ -9,7 +10,6 @@ import br.com.bossawebsolutions.bwserp.domain.repository.AssinaturaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.EmpresaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import jakarta.validation.Validator;
-import java.nio.charset.StandardCharsets;
 import java.sql.PreparedStatement;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -59,7 +59,7 @@ public class BootstrapAdminService {
         }
 
         var dados = new UsuariosDto.Criar(nome, email, senha, Perfil.ADMIN);
-        if (!validator.validate(dados).isEmpty() || senha.getBytes(StandardCharsets.UTF_8).length > 72) {
+        if (!validator.validate(dados).isEmpty() || SenhaBcrypt.excedeLimite(senha)) {
             throw new IllegalStateException(CONFIGURATION_ERROR);
         }
 

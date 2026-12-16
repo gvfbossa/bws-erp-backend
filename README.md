@@ -188,7 +188,8 @@ PostgreSQL 17, publica a porta configurada apenas em `127.0.0.1`, usa o projeto
    `BWSERP_DB_URL` para o mesmo valor, e informe usuário/senha locais sintéticos,
    um `BWSERP_JWT_SECRET` Base64 com pelo menos 32 bytes e, em banco vazio,
    o nome da empresa inicial. Configure o primeiro ADMIN se a empresa inicial
-   ativa ainda não tiver um. A senha deve ter 12–72 caracteres e até 72 bytes UTF-8.
+   ativa ainda não tiver um. A senha da nova conta segue a política do
+   [Bloco 05.7](API_CONTRACT.md#fase-05--bloco-057--senhas-novas).
 2. Restrinja o arquivo local: `chmod 600 .env`.
 3. Inicie somente o banco dedicado: `docker compose -p bwserp up -d postgres`.
    Aguarde `docker compose -p bwserp ps` indicar health `healthy`.
@@ -302,8 +303,8 @@ despesa é subtraído e nenhum indicador é chamado de lucro líquido.
 
 JWT HS256 expira em 900 segundos, sem tolerância adicional de expiração, com
 emissor/audiência validados. Perfil e atividade são consultados no servidor a
-cada autenticação. BCrypt custo 12; cadastro exige senha de 12 caracteres,
-máximo 72 bytes UTF-8. Não há cookies de autenticação ou registro público.
+cada autenticação. O BCrypt usa custo 12. A política de senhas novas está no
+[contrato da API](API_CONTRACT.md#fase-05--bloco-057--senhas-novas).
 Login tem limite local de 10 tentativas/IP/minuto e capacidade de 10.000 IPs
 por janela. Não confiar em X-Forwarded-For enviado pelo cliente; eventual proxy
 e proteção distribuída precisam de configuração/homologação futura.

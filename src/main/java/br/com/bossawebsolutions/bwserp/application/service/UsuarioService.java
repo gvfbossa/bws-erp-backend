@@ -5,12 +5,12 @@ import br.com.bossawebsolutions.bwserp.application.dto.UsuariosDto;
 import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoException;
 import br.com.bossawebsolutions.bwserp.application.mapper.UsuarioMapper;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
+import br.com.bossawebsolutions.bwserp.application.support.SenhaBcrypt;
 import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
 import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
 import br.com.bossawebsolutions.bwserp.domain.repository.SessaoRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.Locale;
 import java.util.UUID;
@@ -81,9 +81,7 @@ public class UsuarioService {
             throw RegraException.proibido();
         }
         String email = normalizar(d.email());
-        if (d.senha().getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw RegraException.validacao("SENHA_INVALIDA", "Senha excede 72 bytes UTF-8.");
-        }
+        SenhaBcrypt.validarNova(d.senha());
         bloquearOperador(op);
         if (repo.emailReservado(email) || repo.existsByEmail(email)) {
             throw RegraException.conflito("EMAIL_DUPLICADO", "Email já cadastrado.");

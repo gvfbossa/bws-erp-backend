@@ -1,10 +1,12 @@
 package br.com.bossawebsolutions.bwserp.application.dto;
 
+import br.com.bossawebsolutions.bwserp.application.support.SenhaBcrypt;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.UUID;
 
@@ -14,9 +16,17 @@ public final class UsuariosDto {
     }
 
     @Schema(name = "UsuarioCriar",
-            example = "{\"nome\": \"Operador sintético\", \"email\": \"operador@example.invalid\", \"senha\": \"senha-exclusiva-sintetica\", \"perfil\": \"VENDEDOR\"}")
+            example = "{\"nome\": \"Operador sintético\", \"email\": \"operador@example.invalid\", \"senha\": \"Senha1!X\", \"perfil\": \"VENDEDOR\"}")
     public record Criar(@NotBlank @Size(max = 120) String nome, @NotBlank @Email @Size(max = 254) String email,
-            @NotBlank @Size(min = 12, max = 72) String senha, @NotNull @Schema(allowableValues = {"ADMIN", "VENDEDOR"}) Perfil perfil) {
+            @Schema(format = "password", minLength = SenhaBcrypt.MINIMO, maxLength = SenhaBcrypt.MAXIMO,
+                    description = SenhaBcrypt.ORIENTACAO)
+            @NotBlank(message = SenhaBcrypt.ORIENTACAO)
+            @Pattern(regexp = SenhaBcrypt.PADRAO, message = SenhaBcrypt.ORIENTACAO)
+            @Size.List({
+                @Size(min = SenhaBcrypt.MINIMO, message = SenhaBcrypt.ORIENTACAO),
+                @Size(max = SenhaBcrypt.MAXIMO, message = SenhaBcrypt.MUITO_LONGA)
+            }) String senha,
+            @NotNull @Schema(allowableValues = {"ADMIN", "VENDEDOR"}) Perfil perfil) {
         @Override
         public String toString() {
             return "Criar[dados omitidos]";

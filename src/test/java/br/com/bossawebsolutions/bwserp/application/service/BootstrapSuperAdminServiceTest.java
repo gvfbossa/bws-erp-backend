@@ -35,9 +35,9 @@ class BootstrapSuperAdminServiceTest {
             usuarios, encoder, VALIDATOR.getValidator());
 
     private final UsuariosDto.Criar primeira = new UsuariosDto.Criar("Plataforma sintética um", "um@example.invalid",
-            "senha-sintetica-um", Perfil.SUPER_ADMIN);
+            "Senha1!sintetica-um", Perfil.SUPER_ADMIN);
     private final UsuariosDto.Criar segunda = new UsuariosDto.Criar("Plataforma sintética dois", "dois@example.invalid",
-            "senha-sintetica-dois", Perfil.SUPER_ADMIN);
+            "Senha2!sintetica-dois", Perfil.SUPER_ADMIN);
 
     @BeforeEach
     void prepararTenantInterno() {

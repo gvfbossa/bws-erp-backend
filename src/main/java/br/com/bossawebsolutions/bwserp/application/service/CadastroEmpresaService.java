@@ -35,7 +35,7 @@ public class CadastroEmpresaService {
 
     @Transactional
     public void cadastrar(Cadastro dados) {
-        SenhaBcrypt.validarLimite(dados.senha());
+        SenhaBcrypt.validarNova(dados.senha());
         String cpf = DocumentosCadastrais.cpf(dados.cpf());
         String telefone = normalizarTelefone(dados.telefone());
         String cnpj = validarDadosEmpresariais(dados);

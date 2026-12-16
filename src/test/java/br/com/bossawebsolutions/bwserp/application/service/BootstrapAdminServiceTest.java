@@ -65,11 +65,11 @@ class BootstrapAdminServiceTest {
         when(usuarios.existsByEmpresaIdAndPerfilAndAtivoTrue(Empresa.ID_INICIAL, Perfil.ADMIN)).thenReturn(false);
         when(usuarios.existsByEmail("admin@example.invalid")).thenReturn(false);
         when(empresas.saveAndFlush(any(Empresa.class))).thenAnswer(i -> i.getArgument(0));
-        when(passwordEncoder.encode("senha-sintetica-123")).thenReturn("hash-bcrypt-sintetico");
+        when(passwordEncoder.encode("Senha-sintetica-123")).thenReturn("hash-bcrypt-sintetico");
         when(usuarios.saveAndFlush(any(Usuario.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         service.criarAdministradorSeNecessario("Empresa sintética", "  Administrador local  ", "Admin@Example.Invalid",
-                "senha-sintetica-123");
+                "Senha-sintetica-123");
 
         verify(empresas).saveAndFlush(org.mockito.ArgumentMatchers.argThat(empresa ->
                 empresa.getId().equals(Empresa.ID_INICIAL) && empresa.getNome().equals("Empresa sintética")));
@@ -81,7 +81,7 @@ class BootstrapAdminServiceTest {
         assertThat(administrador.getValue().getSenhaHash()).isEqualTo("hash-bcrypt-sintetico");
         assertThat(administrador.getValue().getCreatedBy()).isNull();
         assertThat(administrador.getValue().getUpdatedBy()).isNull();
-        verify(passwordEncoder).encode("senha-sintetica-123");
+        verify(passwordEncoder).encode("Senha-sintetica-123");
         verify(statement).setLong(1, 0x425753455250L);
     }
 
@@ -116,7 +116,7 @@ class BootstrapAdminServiceTest {
         when(usuarios.existsByEmpresaIdAndPerfilAndAtivoTrue(Empresa.ID_INICIAL, Perfil.ADMIN)).thenReturn(false);
 
         assertThatThrownBy(() -> service.criarAdministradorSeNecessario("Empresa sintética", "Administrador", "admin@example.invalid",
-                "á".repeat(37))).isInstanceOf(IllegalStateException.class)
+                "Aa1!" + "á".repeat(35))).isInstanceOf(IllegalStateException.class)
                 .hasMessage("Configuração obrigatória da empresa ou do administrador inicial inválida.");
 
         verify(usuarios, never()).saveAndFlush(any());
@@ -129,7 +129,7 @@ class BootstrapAdminServiceTest {
         when(usuarios.existsByEmail("admin@example.invalid")).thenReturn(true);
 
         assertThatThrownBy(() -> service.criarAdministradorSeNecessario("Empresa sintética", "Administrador", "admin@example.invalid",
-                "senha-sintetica-123")).isInstanceOf(IllegalStateException.class)
+                "Senha-sintetica-123")).isInstanceOf(IllegalStateException.class)
                 .hasMessage("Configuração obrigatória da empresa ou do administrador inicial inválida.");
 
         verify(usuarios, never()).saveAndFlush(any());
