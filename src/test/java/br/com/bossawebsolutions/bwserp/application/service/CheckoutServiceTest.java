@@ -1,0 +1,149 @@
+package br.com.bossawebsolutions.bwserp.application.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import br.com.bossawebsolutions.bwserp.application.dto.StripeDados;
+import br.com.bossawebsolutions.bwserp.application.exception.StripeIndisponivelException;
+import br.com.bossawebsolutions.bwserp.application.security.Operador;
+import br.com.bossawebsolutions.bwserp.application.support.ClienteStripe;
+import br.com.bossawebsolutions.bwserp.domain.entity.Assinatura;
+import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
+import br.com.bossawebsolutions.bwserp.domain.entity.TentativaCheckout;
+import br.com.bossawebsolutions.bwserp.domain.enums.EstadoCheckout;
+import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
+import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
+import br.com.bossawebsolutions.bwserp.domain.repository.AssinaturaRepository;
+import br.com.bossawebsolutions.bwserp.domain.repository.TentativaCheckoutRepository;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+
+class CheckoutServiceTest {
+
+    private static final Instant AGORA = Instant.parse("2026-12-16T12:00:00Z");
+    private static final String PRECO = "price_sintetico";
+    private static final String CLIENTE = "cus_sintetico";
+    private static final String URL = "https://checkout.stripe.com/sintetico";
+
+    private final AssinaturaRepository assinaturas = mock(AssinaturaRepository.class);
+    private final TentativaCheckoutRepository tentativas = mock(TentativaCheckoutRepository.class);
+    private final ClienteStripe stripe = mock(ClienteStripe.class);
+    private final Clock clock = mock(Clock.class);
+    private final PlatformTransactionManager transacoes = mock(PlatformTransactionManager.class);
+    private final CheckoutService checkout = new CheckoutService(assinaturas, tentativas, mock(PlataformaService.class),
+            stripe, clock, transacoes);
+    private final Empresa empresa = new Empresa("Empresa sintética");
+    private final Operador admin = new Operador(UUID.randomUUID(), empresa.getId(), Perfil.ADMIN);
+    private final Assinatura assinatura = Assinatura.pendente(empresa);
+    private final AtomicReference<TentativaCheckout> salva = new AtomicReference<>();
+
+    @BeforeEach
+    void preparar() {
+        when(transacoes.getTransaction(any())).thenAnswer(invocacao -> new SimpleTransactionStatus());
+        when(clock.instant()).thenReturn(AGORA);
+        when(stripe.habilitado()).thenReturn(true);
+        when(stripe.preco()).thenReturn(PRECO);
+        when(stripe.criarCliente(eq(empresa.getId()), any())).thenReturn(CLIENTE);
+        when(assinaturas.bloquear(empresa.getId())).thenReturn(Optional.of(assinatura));
+        when(assinaturas.findByEmpresaId(empresa.getId())).thenReturn(Optional.of(assinatura));
+        when(tentativas.findByAssinaturaIdAndEstadoIn(eq(assinatura.getId()), anyCollection())).thenAnswer(invocacao ->
+                Optional.ofNullable(salva.get()).filter(t -> t.getEstado() != EstadoCheckout.ENCERRADA));
+        when(tentativas.save(any())).thenAnswer(invocacao -> {
+            TentativaCheckout tentativa = invocacao.getArgument(0);
+            ReflectionTestUtils.setField(tentativa, "id", UUID.randomUUID());
+            salva.set(tentativa);
+            return tentativa;
+        });
+        when(tentativas.findById(any())).thenAnswer(invocacao -> Optional.ofNullable(salva.get()));
+    }
+
+    @Test
+    void reaproveitaTentativaEChaveAposTimeoutERecuperaCheckoutAbandonado() {
+        when(stripe.criarSessao(any(), eq(empresa.getId()), eq(CLIENTE), eq(PRECO), any(), any()))
+                .thenThrow(new StripeIndisponivelException())
+                .thenAnswer(invocacao -> sessao("open", null, invocacao.getArgument(5)));
+
+        assertThat(checkout.contratar(admin)).isNull();
+        assertThat(salva.get().getEstado()).isEqualTo(EstadoCheckout.INCERTA);
+        UUID id = salva.get().getId();
+        String chave = salva.get().getChaveIdempotencia() + "-session";
+        assertThat(checkout.contratar(admin).url()).isEqualTo(URL);
+        verify(stripe, times(2)).criarSessao(eq(id), eq(empresa.getId()), eq(CLIENTE), eq(PRECO), eq(chave), any());
+
+        when(stripe.consultarSessao("cs_test_sintetica", PRECO)).thenReturn(sessao("open", null, AGORA.plusSeconds(600)));
+        assertThat(checkout.contratar(admin).url()).isEqualTo(URL);
+        assertThat(assinatura.getStripeSubscriptionId()).isNull();
+        assertThat(assinatura.elegivel(AGORA)).isFalse();
+        verify(stripe, times(1)).criarCliente(eq(empresa.getId()), any());
+    }
+
+    @Test
+    void reconciliacaoAposJanelaNaoCriaNovaSessaoEPagamentoPendenteImpedeOutraContratacao() {
+        when(stripe.criarSessao(any(), eq(empresa.getId()), eq(CLIENTE), eq(PRECO), any(), any()))
+                .thenThrow(new StripeIndisponivelException());
+        assertThat(checkout.contratar(admin)).isNull();
+        Instant maisTarde = AGORA.plus(Duration.ofHours(25));
+        when(clock.instant()).thenReturn(maisTarde);
+        when(stripe.recuperarSessao(CLIENTE, salva.get().getId(), PRECO))
+                .thenReturn(null, sessao("complete", "sub_sintetica", AGORA.plus(Duration.ofHours(23))));
+
+        assertThat(checkout.contratar(admin)).isNull();
+        assertThat(salva.get().getEstado()).isEqualTo(EstadoCheckout.INCERTA);
+        assertThat(checkout.contratar(admin)).isNull();
+        assertThat(salva.get().getEstado()).isEqualTo(EstadoCheckout.ENCERRADA);
+        assertThat(assinatura.elegivel(maisTarde)).isFalse();
+        assertThatThrownBy(() -> checkout.contratar(admin)).isInstanceOf(RegraException.class);
+        verify(stripe, times(1)).criarSessao(any(), eq(empresa.getId()), eq(CLIENTE), eq(PRECO), any(), any());
+    }
+
+    @Test
+    void falhaDePrecoEncerraIntencaoNovaAntesDeQualquerMutacaoExterna() {
+        doThrow(new StripeIndisponivelException()).when(stripe).verificarPreco(PRECO);
+        assertThatThrownBy(() -> checkout.contratar(admin)).isInstanceOf(StripeIndisponivelException.class);
+        assertThat(salva.get().getEstado()).isEqualTo(EstadoCheckout.ENCERRADA);
+        verify(stripe, never()).criarCliente(any(), any());
+        verify(stripe, never()).criarSessao(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void portalUsaClientePersistidoEGratuidadeVigenteNaoCriaCobranca() {
+        assinatura.concederVip(AGORA, null);
+        assertThatThrownBy(() -> checkout.contratar(admin)).isInstanceOf(RegraException.class);
+        assertThatThrownBy(() -> checkout.portal(admin)).isInstanceOf(RegraException.class);
+        verify(stripe, never()).criarCliente(any(), any());
+
+        var empresaComercial = new Empresa("Outro tenant sintético");
+        var comercial = Assinatura.pendente(empresaComercial);
+        comercial.vincularClienteStripe("cus_outro", false);
+        comercial.vincularAssinaturaStripe("sub_outro", PRECO, AGORA);
+        when(assinaturas.findByEmpresaId(empresaComercial.getId())).thenReturn(Optional.of(comercial));
+        when(stripe.criarPortal(empresaComercial.getId(), "cus_outro")).thenReturn("https://billing.stripe.com/sintetico");
+
+        var outro = new Operador(UUID.randomUUID(), empresaComercial.getId(), Perfil.ADMIN);
+        assertThat(checkout.portal(outro).url()).startsWith("https://billing.stripe.com/");
+        verify(stripe).criarPortal(empresaComercial.getId(), "cus_outro");
+    }
+
+    private StripeDados.Sessao sessao(String estado, String stripeAssinatura, Instant expiraEm) {
+        return new StripeDados.Sessao("cs_test_sintetica", salva.get().getId(), empresa.getId(), CLIENTE,
+                stripeAssinatura, PRECO, estado, URL, expiraEm);
+    }
+}

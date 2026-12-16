@@ -1,5 +1,30 @@
 # BWS ERP — relatório incremental da Fase 1
 
+## Fase 05 — Bloco 05.2 — cobrança Stripe
+
+Foram acrescentados Checkout, Customer Portal, recepção durável de webhooks,
+reconciliação no monólito e cálculo da receita recorrente contratada. A V9 é
+aditiva. As rotas de cobrança usam a empresa da sessão e mantêm independente
+a atividade administrativa. A recontratação é iniciada pelo ADMIN no mesmo
+tenant. Gratuidades e o contrato de contagens da plataforma foram preservados.
+
+O Bloco 05.2 está **homologado localmente em 16/12/2026**. A suíte Maven
+com Java 21, Stripe Java 34.2.0 e Gson 2.14.0 aprovou **481 testes**.
+O gate externo `run.CXIHexBx` aprovou **28 testes** em PostgreSQL 17.12
+descartável, com Stripe simulado. Os dois gates terminaram com zero falhas,
+erros ou ignorados. A homologação com a API Stripe em sandbox permanece
+pendente de autorização.
+[Surefire Maven](target/surefire-reports), [Surefire PostgreSQL](target/f052-external/run.CXIHexBx/build/target/surefire-reports).
+
+A primeira execução do gate PostgreSQL aprovou 27 dos 28 testes. O único
+caso com falha, em `PostgresFlywayIT`, esperava duas migrações após a V6.
+O Flyway aplicou V7, V8 e V9. O teste passou a verificar essas três versões
+em ordem e conservou as verificações de dados e sessões legadas.
+
+O [relatório do Bloco 05.2](RELATORIO_FASE_05_BLOCO_02.md) registra os
+contratos, as escolhas de idempotência e o bloqueio conservador de tentativas
+incertas sem confirmação.
+
 ## Fase 05 — Bloco 05.1 — assinaturas e administração da plataforma
 
 Implementadas as migrations aditivas V7–V8, a assinatura transacional no

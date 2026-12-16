@@ -26,6 +26,9 @@ if [[ -n "$run_dir" ]]; then
         "$project/target/f051-external")
             testes=PostgresAssinaturasIT,PostgresFlywayIT,PostgresContasPublicasIT,PostgresMultiempresaIT
             ;;
+        "$project/target/f052-external")
+            testes=PostgresStripeIT,PostgresAssinaturasIT,PostgresFlywayIT,PostgresContasPublicasIT,PostgresMultiempresaIT
+            ;;
         *) fail 'Diretório de homologação inválido.' ;;
     esac
     state="$run_dir/active"
@@ -34,12 +37,13 @@ if [[ -n "$run_dir" ]]; then
 fi
 
 case "${1:-}" in
-    multiempresa|contas-publicas|assinaturas)
+    multiempresa|contas-publicas|assinaturas|stripe)
         [[ -z "$run_dir" ]] || fail 'O gate gera seu próprio diretório.'
         case "$1" in
             multiempresa) run_parent="$project/target/f042a-external" ;;
             contas-publicas) run_parent="$project/target/f044a-external" ;;
             assinaturas) run_parent="$project/target/f051-external" ;;
+            stripe) run_parent="$project/target/f052-external" ;;
         esac
         mkdir -p "$run_parent"
         run_dir=$(mktemp -d "$run_parent/run.XXXXXXXX")
@@ -205,5 +209,5 @@ PYDIAG
         rmdir -- "$state"
         printf '%s\n' 'Container exclusivo encerrado; storage tmpfs descartado. Nenhum volume removido.'
         ;;
-    *) fail 'Uso: bash HOMOLOGAR_POSTGRES_F041A.sh multiempresa|contas-publicas|assinaturas|start|test|diagnose|stop' ;;
+    *) fail 'Uso: bash HOMOLOGAR_POSTGRES_F041A.sh multiempresa|contas-publicas|assinaturas|stripe|start|test|diagnose|stop' ;;
 esac

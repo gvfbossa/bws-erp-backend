@@ -18,14 +18,19 @@ import org.springframework.data.jpa.repository.Query;
 public interface AssinaturaRepository extends JpaRepository<Assinatura, UUID> {
 
     String SITUACAO_EFETIVA = """
-            case when a.situacao = ATIVA and (
+            case when a.stripeTerminal = true and a.carenciaAte <= :agora then 'CANCELADA'
+            when a.situacao = ATIVA and (
                 (a.modalidade = VIP and (a.gratuidadeInicio > :agora or a.gratuidadeFim <= :agora))
-                or (a.modalidade = COMERCIAL and (a.pagoAte is null or a.pagoAte <= :agora or a.encerradaEm <= :agora))
+                or (a.modalidade = COMERCIAL and (a.pagoAte is null or a.pagoAte <= :agora or a.encerradaEm <= :agora
+                    or a.cancelamentoAgendadoEm <= :agora))
             ) then 'SEM_COBERTURA' else cast(a.situacao as String) end
             """;
 
     @EntityGraph(attributePaths = "empresa")
     Optional<Assinatura> findByEmpresaId(UUID empresaId);
+
+    @Query("select a.empresa.id from Assinatura a where a.stripeSubscriptionId = :id")
+    Optional<UUID> localizarEmpresaStripe(String id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from Assinatura a where a.empresa.id = :empresaId")
@@ -40,9 +45,11 @@ public interface AssinaturaRepository extends JpaRepository<Assinatura, UUID> {
     Page<Assinatura> listar(ModalidadeAssinatura modalidade, String situacao, Instant agora, Pageable pagina);
 
     @Query(value = """
-            select modalidade, case when situacao = 'ATIVA' and (
+            select modalidade, case when stripe_terminal and carencia_ate <= :agora then 'CANCELADA'
+            when situacao = 'ATIVA' and (
                 (modalidade = 'VIP' and (gratuidade_inicio > :agora or gratuidade_fim <= :agora))
-                or (modalidade = 'COMERCIAL' and (pago_ate is null or pago_ate <= :agora or encerrada_em <= :agora))
+                or (modalidade = 'COMERCIAL' and (pago_ate is null or pago_ate <= :agora or encerrada_em <= :agora
+                    or cancelamento_agendado_em <= :agora))
             ) then 'SEM_COBERTURA' else situacao end as situacao, count(*) as total
             from assinatura group by 1, 2 order by 1, 2
             """, nativeQuery = true)
@@ -53,6 +60,20 @@ public interface AssinaturaRepository extends JpaRepository<Assinatura, UUID> {
                 where assinatura_id = :id and (estado in ('ABERTA', 'INCERTA') or stripe_subscription_id is not null))
             """, nativeQuery = true)
     boolean temCheckoutIncompativel(UUID id);
+
+    @Query(value = """
+            select empresa_id from assinatura where stripe_modo_live = :live and proxima_consulta_stripe <= :agora
+            order by proxima_consulta_stripe, empresa_id limit 20
+            """, nativeQuery = true)
+    List<UUID> empresasParaReconciliarStripe(boolean live, Instant agora);
+
+    @Query(value = """
+            select count(*) from assinatura
+            where modalidade = 'COMERCIAL' and situacao = 'ATIVA'
+              and pago_ate > :agora and (encerrada_em is null or encerrada_em > :agora)
+              and (cancelamento_agendado_em is null or cancelamento_agendado_em > :agora)
+            """, nativeQuery = true)
+    long contarComerciaisComCoberturaPaga(Instant agora);
 
     @Query(value = """
             select * from assinatura where modalidade = 'VIP' and situacao = 'ATIVA'

@@ -10,5 +10,14 @@ tenant interno. A elegibilidade por assinatura se aplica a login, Bearer e
 refresh. ADMIN de tenant pendente ou comercialmente bloqueado pode consultar
 o estado da própria assinatura com uma autorização restrita. A administração
 da plataforma inclui listagem, detalhe, concessão e revogação VIP, indicadores
-por modalidade e situação e auditoria. A integração de cobrança fica para as
-etapas seguintes.
+por modalidade e situação e auditoria. O Bloco 05.2 acrescenta a integração de cobrança descrita adiante.
+
+## Cobrança comercial — Fase 05, Bloco 05.2
+
+O ADMIN do tenant comercial contrata pelo Stripe Checkout e gerencia
+pagamentos, faturas e cancelamento no Customer Portal. O plano vale R$ 9,90
+por mês, com cobrança em cartão de crédito e sem trial ou cupons. A cobertura
+paga confirmada controla a elegibilidade comercial e a renovação. Há
+carência de 72 horas para renovação inadimplente. VIP e INTERNA permanecem
+gratuitas. O SUPER_ADMIN consulta receita recorrente contratada em indicador
+distinto das contagens e dos recebimentos.

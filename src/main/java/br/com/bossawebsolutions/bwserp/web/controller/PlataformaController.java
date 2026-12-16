@@ -54,6 +54,11 @@ public class PlataformaController {
         plataforma.revogarVip(op, id, chave, dados);
     }
 
+    @GetMapping("/indicadores/receita-recorrente")
+    public AssinaturaDto.ReceitaRecorrente receitaRecorrente(@AuthenticationPrincipal Operador op) {
+        return plataforma.receitaRecorrente(op);
+    }
+
     @GetMapping("/indicadores")
     public List<AssinaturaDto.Contagem> indicadores(@AuthenticationPrincipal Operador op) {
         return plataforma.indicadores(op);

@@ -12,6 +12,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 
@@ -41,6 +42,16 @@ public class Assinatura extends Registro {
     private String stripeCustomerId;
     private String stripeSubscriptionId;
     private String stripePriceId;
+
+    private Boolean stripeModoLive;
+
+    @Column(nullable = false)
+    private boolean stripeTerminal;
+
+    private Instant proximaConsultaStripe;
+
+    @Column(nullable = false)
+    private long revisaoStripe;
 
     @Column(nullable = false)
     private long geracaoAcesso;
@@ -105,7 +116,147 @@ public class Assinatura extends Registro {
     }
 
     public Instant getEncerradaEm() {
-        return encerradaEm;
+        return stripeTerminal && carenciaAte != null ? carenciaAte : encerradaEm;
+    }
+
+    public String getStripeCustomerId() {
+        return stripeCustomerId;
+    }
+
+    public String getStripeSubscriptionId() {
+        return stripeSubscriptionId;
+    }
+
+    public String getStripePriceId() {
+        return stripePriceId;
+    }
+
+    public Boolean getStripeModoLive() {
+        return stripeModoLive;
+    }
+
+    public boolean isStripeTerminal() {
+        return stripeTerminal;
+    }
+
+    public long getRevisaoStripe() {
+        return revisaoStripe;
+    }
+
+    public boolean permiteCheckout(Instant agora) {
+        return (empresa.isAtivo() || empresa.isAtivacaoPendente())
+                && modalidade != ModalidadeAssinatura.INTERNA && !temCobertura(agora)
+                && (stripeSubscriptionId == null || stripeTerminal);
+    }
+
+    public boolean permitePortal() {
+        return (empresa.isAtivo() || empresa.isAtivacaoPendente()) && modalidade == ModalidadeAssinatura.COMERCIAL
+                && stripeCustomerId != null && stripeSubscriptionId != null;
+    }
+
+    public void iniciarContratacao(Instant agora) {
+        if (!permiteCheckout(agora) || vipExpirado(agora)) {
+            throw RegraException.conflito("CHECKOUT_INCOMPATIVEL", "A assinatura atual impede a contratação.");
+        }
+        if (modalidade == ModalidadeAssinatura.VIP) {
+            modalidade = ModalidadeAssinatura.COMERCIAL;
+            situacao = SituacaoAssinatura.PENDENTE_PAGAMENTO;
+            gratuidadeInicio = null;
+            gratuidadeFim = null;
+            encerradaEm = null;
+        }
+    }
+
+    public void vincularClienteStripe(String cliente, boolean live) {
+        exigirComercial();
+        if (stripeCustomerId != null && (!stripeCustomerId.equals(cliente) || !Objects.equals(stripeModoLive, live))) {
+            throw RegraException.conflito("STRIPE_VINCULO_INVALIDO", "Vínculo de cobrança incompatível.");
+        }
+        stripeCustomerId = Objects.requireNonNull(cliente);
+        stripeModoLive = live;
+    }
+
+    public void vincularAssinaturaStripe(String assinatura, String preco, Instant agora) {
+        exigirComercial();
+        if (stripeCustomerId == null || !permiteCheckout(agora)) {
+            throw RegraException.conflito("STRIPE_VINCULO_INVALIDO", "Vínculo de cobrança incompatível.");
+        }
+        stripeSubscriptionId = Objects.requireNonNull(assinatura);
+        stripePriceId = Objects.requireNonNull(preco);
+        stripeTerminal = false;
+        situacao = SituacaoAssinatura.PENDENTE_PAGAMENTO;
+        pagoAte = null;
+        carenciaAte = null;
+        encerradaEm = null;
+        cancelamentoAgendadoEm = null;
+        ultimaFaturaValida = null;
+        proximaConsultaStripe = agora;
+        revisaoStripe++;
+    }
+
+    public void aplicarCicloStripe(String fatura, Instant novoPagoAte, boolean inadimplente,
+            Instant cancelamento, Instant encerramento, boolean encerradaPorInadimplencia, Instant agora) {
+        exigirComercial();
+        if (stripeSubscriptionId == null || stripeTerminal) {
+            throw RegraException.conflito("STRIPE_VINCULO_INVALIDO", "Vínculo de cobrança incompatível.");
+        }
+        boolean primeiraCobranca = pagoAte == null;
+        if (novoPagoAte != null && (primeiraCobranca || novoPagoAte.isAfter(pagoAte))) {
+            ultimaFaturaValida = Objects.requireNonNull(fatura);
+            pagoAte = novoPagoAte;
+        }
+        cancelamentoAgendadoEm = cancelamento;
+        stripeTerminal = encerramento != null;
+        encerradaEm = encerramento;
+        carenciaAte = null;
+        if (stripeTerminal && encerradaPorInadimplencia && pagoAte != null
+                && (cancelamento == null || encerramento.isBefore(cancelamento))) {
+            // O encerramento remoto por falha não reduz as 72 horas aprovadas.
+            encerradaEm = null;
+            cancelamentoAgendadoEm = null;
+            inadimplente = true;
+        }
+        if (encerradaEm != null) {
+            situacao = SituacaoAssinatura.CANCELADA;
+        } else if (pagoAte == null) {
+            situacao = SituacaoAssinatura.PENDENTE_PAGAMENTO;
+        } else if (inadimplente && cancelamentoAgendadoEm == null) {
+            situacao = SituacaoAssinatura.INADIMPLENTE;
+            carenciaAte = pagoAte.plus(Duration.ofHours(72));
+        } else {
+            situacao = SituacaoAssinatura.ATIVA;
+        }
+
+        if (primeiraCobranca && pagoAte != null && temCobertura(agora)) {
+            geracaoAcesso++;
+            empresa.ativarCadastroPendente();
+        }
+        proximaConsultaStripe = stripeTerminal ? null : proximaConsulta(agora);
+        revisaoStripe++;
+    }
+
+    public void adiarConsultaStripe(Instant agora) {
+        proximaConsultaStripe = agora.plus(Duration.ofMinutes(2));
+        revisaoStripe++;
+    }
+
+    private Instant proximaConsulta(Instant agora) {
+        Instant limite = agora.plus(Duration.ofMinutes(pagoAte == null || situacao == SituacaoAssinatura.INADIMPLENTE
+                || !agora.isBefore(pagoAte) ? 5 : 60));
+        if (pagoAte != null && pagoAte.isAfter(agora) && pagoAte.isBefore(limite)) {
+            limite = pagoAte;
+        }
+        if (cancelamentoAgendadoEm != null && cancelamentoAgendadoEm.isAfter(agora)
+                && cancelamentoAgendadoEm.isBefore(limite)) {
+            limite = cancelamentoAgendadoEm;
+        }
+        return limite;
+    }
+
+    private void exigirComercial() {
+        if (modalidade != ModalidadeAssinatura.COMERCIAL) {
+            throw RegraException.conflito("STRIPE_VINCULO_INVALIDO", "Vínculo de cobrança incompatível.");
+        }
     }
 
     public long getGeracaoAcesso() {
@@ -132,7 +283,8 @@ public class Assinatura extends Registro {
 
     private boolean coberturaComercial(Instant agora) {
         if (situacao == SituacaoAssinatura.PENDENTE_PAGAMENTO || situacao == SituacaoAssinatura.SEM_COBERTURA
-                || (encerradaEm != null && !agora.isBefore(encerradaEm)) || pagoAte == null) {
+                || (encerradaEm != null && !agora.isBefore(encerradaEm))
+                || (cancelamentoAgendadoEm != null && !agora.isBefore(cancelamentoAgendadoEm)) || pagoAte == null) {
             return false;
         }
         if (agora.isBefore(pagoAte)) {
@@ -143,6 +295,9 @@ public class Assinatura extends Registro {
     }
 
     public SituacaoAssinatura situacaoEm(Instant agora) {
+        if (stripeTerminal && carenciaAte != null && !agora.isBefore(carenciaAte)) {
+            return SituacaoAssinatura.CANCELADA;
+        }
         return situacao == SituacaoAssinatura.ATIVA && !temCobertura(agora)
                 ? SituacaoAssinatura.SEM_COBERTURA : situacao;
     }

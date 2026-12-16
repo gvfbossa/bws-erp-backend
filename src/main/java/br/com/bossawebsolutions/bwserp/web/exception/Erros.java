@@ -3,6 +3,7 @@ package br.com.bossawebsolutions.bwserp.web.exception;
 import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoException;
 import br.com.bossawebsolutions.bwserp.application.exception.LimiteContaPublicaException;
 import br.com.bossawebsolutions.bwserp.application.exception.LimiteLoginException;
+import br.com.bossawebsolutions.bwserp.application.exception.StripeIndisponivelException;
 import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
 import jakarta.persistence.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -65,6 +66,11 @@ public class Erros {
                 403;
         };
         return ResponseEntity.status(status).body(problema(status, e.code, e.getMessage()));
+    }
+
+    @ExceptionHandler(StripeIndisponivelException.class)
+    ResponseEntity<ProblemDetail> stripeIndisponivel() {
+        return ResponseEntity.status(503).body(problema(503, "STRIPE_INDISPONIVEL", "Cobrança temporariamente indisponível."));
     }
 
     @ExceptionHandler(AutenticacaoException.class)

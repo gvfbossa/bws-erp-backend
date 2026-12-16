@@ -281,3 +281,19 @@ ou origem sistêmica, tenant, operação, motivo, momento, resultado aplicado e
 estado anterior/posterior de modalidade, situação e vigência. Há unicidade
 de chave de idempotência por empresa para mutações solicitadas. Os limites de
 exclusão preservam vínculos e histórico.
+
+## Fase 05 — Bloco 05.2 — estado canônico e registro de eventos
+
+A V9 acrescenta o modo Stripe, a indicação de término remoto, a data da
+próxima consulta e uma revisão local em `assinatura`. A revisão protege
+contra aplicação de leituras concorrentes fora de ordem. O ID de assinatura
+corrente fica em `assinatura`. O histórico permanece nas tentativas de
+Checkout, com unicidade para a referência da assinatura Stripe.
+
+`tentativa_checkout` ganha início, ambiente, preço e reserva temporária
+de execução. A V7 mantém o índice parcial de uma tentativa em andamento por
+assinatura. Tentativas legadas permanecem preservadas. `evento_stripe` tem
+chave primária por modo e ID de evento. O registro conserva somente o tipo,
+referência externa do objeto, momentos operacionais, número de tentativas e
+reserva. Corpo do evento, URLs hospedadas, dados de cartão e credenciais
+ficam fora do armazenamento.

@@ -2,7 +2,9 @@ package br.com.bossawebsolutions.bwserp.application.service;
 
 import br.com.bossawebsolutions.bwserp.application.dto.AssinaturaDto;
 import br.com.bossawebsolutions.bwserp.application.dto.Pagina;
+import br.com.bossawebsolutions.bwserp.application.dto.StripeDados;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
+import br.com.bossawebsolutions.bwserp.application.support.ClienteStripe;
 import br.com.bossawebsolutions.bwserp.application.support.Idempotencia;
 import br.com.bossawebsolutions.bwserp.domain.entity.Assinatura;
 import br.com.bossawebsolutions.bwserp.domain.entity.AuditoriaAdministrativa;
@@ -16,7 +18,9 @@ import br.com.bossawebsolutions.bwserp.domain.repository.AuditoriaAdministrativa
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -30,11 +34,14 @@ public class PlataformaService {
     private final AssinaturaRepository assinaturas;
     private final AuditoriaAdministrativaRepository auditoria;
     private final Clock clock;
+    private final ClienteStripe stripe;
 
-    public PlataformaService(AssinaturaRepository assinaturas, AuditoriaAdministrativaRepository auditoria, Clock clock) {
+    public PlataformaService(AssinaturaRepository assinaturas, AuditoriaAdministrativaRepository auditoria,
+            Clock clock, ClienteStripe stripe) {
         this.assinaturas = assinaturas;
         this.auditoria = auditoria;
         this.clock = clock;
+        this.stripe = stripe;
     }
 
     public Pagina<AssinaturaDto.EmpresaResumo> listar(Operador op, ModalidadeAssinatura modalidade,
@@ -54,15 +61,15 @@ public class PlataformaService {
 
     public AssinaturaDto.Situacao consultar(Operador op, UUID empresaId) {
         exigirPlataforma(op);
-        return detalhes(empresaId);
+        return detalhes(empresaId, false);
     }
 
     public AssinaturaDto.Situacao consultarPropria(Operador op) {
         op.exigirAdmin();
-        return detalhes(op.empresaId());
+        return detalhes(op.empresaId(), true);
     }
 
-    private AssinaturaDto.Situacao detalhes(UUID empresaId) {
+    private AssinaturaDto.Situacao detalhes(UUID empresaId, boolean proprioTenant) {
         var assinatura = assinaturas.findByEmpresaId(empresaId).orElseThrow(RegraException::ausente);
         var empresa = assinatura.getEmpresa();
         Instant agora = clock.instant();
@@ -70,7 +77,23 @@ public class PlataformaService {
         return new AssinaturaDto.Situacao(empresaId, assinatura.getModalidade(), assinatura.situacaoEm(agora),
                 empresa.isAtivo(), empresa.isAtivacaoPendente(), assinatura.elegivel(agora), assinatura.getPagoAte(),
                 assinatura.getCarenciaAte(), assinatura.getGratuidadeInicio(), assinatura.getGratuidadeFim(),
-                assinatura.getCancelamentoAgendadoEm(), encerradaEm, List.of());
+                assinatura.getCancelamentoAgendadoEm(), encerradaEm,
+                proprioTenant ? acoesDeCobranca(assinatura, agora) : List.of());
+    }
+
+    private List<String> acoesDeCobranca(Assinatura assinatura, Instant agora) {
+        if (!stripe.habilitado() || (assinatura.getStripeModoLive() != null
+                && !Objects.equals(assinatura.getStripeModoLive(), stripe.live()))) {
+            return List.of();
+        }
+        var acoes = new ArrayList<String>(2);
+        if (assinatura.permiteCheckout(agora)) {
+            acoes.add("CHECKOUT");
+        }
+        if (assinatura.permitePortal()) {
+            acoes.add("PORTAL");
+        }
+        return List.copyOf(acoes);
     }
 
     public List<AssinaturaDto.Contagem> indicadores(Operador op) {
@@ -79,6 +102,12 @@ public class PlataformaService {
                 .map(i -> new AssinaturaDto.Contagem(ModalidadeAssinatura.valueOf(i.getModalidade()),
                         SituacaoAssinatura.valueOf(i.getSituacao()), i.getTotal()))
                 .toList();
+    }
+
+    public AssinaturaDto.ReceitaRecorrente receitaRecorrente(Operador op) {
+        exigirPlataforma(op);
+        long quantidade = assinaturas.contarComerciaisComCoberturaPaga(clock.instant());
+        return new AssinaturaDto.ReceitaRecorrente("BRL", quantidade, quantidade * StripeDados.PRECO_CENTAVOS);
     }
 
     @Transactional
@@ -124,7 +153,7 @@ public class PlataformaService {
         assinaturas.bloquearVipsExpirados(agora).forEach(a -> registrarExpiracao(a, agora));
     }
 
-    private void registrarExpiracao(Assinatura assinatura, Instant agora) {
+    void registrarExpiracao(Assinatura assinatura, Instant agora) {
         if (assinatura.vipExpirado(agora)) {
             var anterior = assinatura.estado();
             assinatura.registrarExpiracao(agora);

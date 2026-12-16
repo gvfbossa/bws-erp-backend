@@ -70,3 +70,15 @@ bwserp:
     remetente: ${BWSERP_SMTP_REMETENTE:}
   recuperacao:
     url-publica: ${BWSERP_RECUPERACAO_URL_PUBLICA:}
+  stripe:
+    habilitado: ${BWSERP_STRIPE_HABILITADO:false}
+    ambiente: ${BWSERP_STRIPE_AMBIENTE:teste}
+    chave: ${BWSERP_STRIPE_CHAVE:}
+    segredo-webhook: ${BWSERP_STRIPE_SEGREDO_WEBHOOK:}
+    preco: ${BWSERP_STRIPE_PRECO:}
+    configuracao-portal: ${BWSERP_STRIPE_CONFIGURACAO_PORTAL:}
+    url-sucesso: ${BWSERP_STRIPE_URL_SUCESSO:}
+    url-cancelamento: ${BWSERP_STRIPE_URL_CANCELAMENTO:}
+    url-portal: ${BWSERP_STRIPE_URL_PORTAL:}
+    timeout-conexao-ms: ${BWSERP_STRIPE_TIMEOUT_CONEXAO_MS:3000}
+    timeout-leitura-ms: ${BWSERP_STRIPE_TIMEOUT_LEITURA_MS:5000}

@@ -324,7 +324,7 @@ comuns de usuário só aceitam esses dois perfis.
 | Rota relativa a `/api/v1` | Autorização e resposta |
 | --- | --- |
 | `POST /assinatura/acesso` | JSON com `email` e `senha`, sem cookies nem antiforgery. ADMIN ativo de empresa pendente ou comercialmente bloqueada recebe `200` com `accessToken` e `expiresIn: 300`. Credenciais ou condição inválidas retornam `401` genérico. Compartilha o limite por origem do login, com `429`. |
-| `GET /assinatura` | ADMIN do próprio tenant com sessão completa ou Bearer de cobrança. Os dados vêm da empresa da sessão. O Bearer de cobrança é aceito exclusivamente nesta rota e vence em cinco minutos, sem refresh. |
+| `GET /assinatura` | ADMIN do próprio tenant com sessão completa ou Bearer de cobrança. Os dados vêm da empresa da sessão. O Bearer de cobrança vence em cinco minutos e não tem refresh. Suas outras rotas de cobrança estão na seção do Bloco 05.2. |
 | `GET /plataforma/empresas` | SUPER_ADMIN. Página com `id`, `nome`, `ativo`, `ativacaoPendente`, `modalidade`, `situacao` e `elegivel`. Filtros opcionais `modalidade` e `situacao`, `page` padrão 0 e `size` padrão 20, máximo 100. |
 | `GET /plataforma/empresas/{id}/assinatura` | SUPER_ADMIN. Detalhe da assinatura e da elegibilidade da empresa alvo. |
 | `POST /plataforma/empresas/{id}/vip/concessao` | SUPER_ADMIN. JSON com `motivo` obrigatório de até 240 caracteres e `terminaEm` opcional, em ISO 8601. Ausente ou nulo concede gratuidade permanente. Sucesso `200` vazio. |
@@ -333,7 +333,7 @@ comuns de usuário só aceitam esses dois perfis.
 
 O detalhe retorna `empresaId`, modalidade, situação, atividade, pendência,
 elegibilidade, vigência da gratuidade, cobertura paga, carência, cancelamento
-agendado e término efetivo. `acoesPermitidas` fica vazio nesta etapa. O detalhe
+agendado e término efetivo. `acoesPermitidas` informa as ações de cobrança disponíveis para o próprio ADMIN. O detalhe
 omite referências Stripe e informações de cartão. Datas finais são exclusivas.
 
 As mutações VIP exigem `Idempotency-Key`. A repetição com mesmo tenant, ator,
@@ -347,3 +347,21 @@ As rotas de assinatura e plataforma usam `Cache-Control: no-store` e
 `ProblemDetail`. Credencial ausente ou inválida retorna `401` e autorização
 insuficiente retorna `403`. As contas permanentes seguem fora da recuperação
 pública, que preserva o `202` genérico.
+
+## Fase 05 — Bloco 05.2 — Stripe
+
+| Rota relativa a `/api/v1` | Contrato |
+| --- | --- |
+| `POST /assinatura/checkout` | ADMIN do próprio tenant, com sessão completa ou Bearer de cobrança. Sem parâmetros de contratação. `200` com `url` e `expiraEm` quando a sessão hospedada pode ser usada. `202` vazio enquanto a tentativa está em resolução, inclusive após o encerramento do Checkout anterior. Repetir a rota para recuperar a sessão ou contratar quando permitido. `409 CHECKOUT_INCOMPATIVEL` para condição incompatível com contratação. |
+| `POST /assinatura/portal` | Mesma autorização. Sem parâmetros. `200` com `url` hospedada. `409 PORTAL_INDISPONIVEL` se o tenant não tem assinatura Stripe vinculada ou se a modalidade ou o ambiente impedem o acesso. |
+| `POST /webhooks/stripe` | JSON snapshot original de até 256 KiB e cabeçalho `Stripe-Signature`. `204` para evento irrelevante, já registrado ou confirmado em armazenamento. `400 STRIPE_WEBHOOK_INVALIDO` para assinatura, corpo ou ambiente inválido. `503 STRIPE_INDISPONIVEL` quando a integração ou o registro durável estiver indisponível. |
+| `GET /plataforma/indicadores/receita-recorrente` | SUPER_ADMIN. Objeto com `moeda` (`BRL`), `assinaturasAtivas` e `receitaMensalRecorrenteContratadaCentavos`. O contrato de contagens de `GET /plataforma/indicadores` continua disponível. |
+
+Checkout e Portal também respondem `503 STRIPE_INDISPONIVEL` com a
+integração desabilitada. A sessão do solicitante determina o tenant. Customer,
+Price, URLs de retorno e chaves de idempotência são resolvidos no servidor.
+As respostas usam `Cache-Control: no-store`. O detalhe próprio anuncia
+`CHECKOUT` e `PORTAL` conforme disponibilidade local. As condições são
+conferidas novamente no POST. O detalhe para SUPER_ADMIN não oferece ações
+do tenant. A página de retorno pode consultar o detalhe próprio para acompanhar
+a confirmação assíncrona da cobertura.

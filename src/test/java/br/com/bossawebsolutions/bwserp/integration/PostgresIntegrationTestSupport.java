@@ -37,6 +37,9 @@ abstract class PostgresIntegrationTestSupport {
     private static final String GATE_ASSINATURAS = "PostgresAssinaturasIT,PostgresFlywayIT,PostgresContasPublicasIT,"
             + "PostgresMultiempresaIT";
 
+    private static final String GATE_STRIPE = "PostgresStripeIT,PostgresAssinaturasIT,PostgresFlywayIT,"
+            + "PostgresContasPublicasIT,PostgresMultiempresaIT";
+
     private static final ExternalPostgres EXTERNAL = externalPostgres();
 
     static final PostgreSQLContainer POSTGRES = EXTERNAL == null ? startPostgres() : null;
@@ -80,7 +83,8 @@ abstract class PostgresIntegrationTestSupport {
         }
         String testes = System.getProperty("test");
         if (!"PostgresSessionIT".equals(testes) && !GATE_MULTIEMPRESA.equals(testes)
-                && !GATE_CONTAS_PUBLICAS.equals(testes) && !GATE_ASSINATURAS.equals(testes)) {
+                && !GATE_CONTAS_PUBLICAS.equals(testes) && !GATE_ASSINATURAS.equals(testes)
+                && !GATE_STRIPE.equals(testes)) {
             throw new IllegalStateException("Banco externo permitido somente para os gates de homologação autorizados.");
         }
         var config = new Properties();

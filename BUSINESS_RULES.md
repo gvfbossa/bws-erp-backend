@@ -93,7 +93,7 @@ responsável e CNPJ são globalmente únicos. Usuários secundários podem ser
 criados sem CPF e telefone.
 
 PF e PJ têm as mesmas funcionalidades e compartilham o plano aprovado de
-R$ 9,90 mensais. A ativação comercial aguarda a futura integração com Stripe.
+R$ 9,90 mensais. A ativação comercial depende da confirmação da cobertura paga.
 
 Usuários ativos podem redefinir sua senha também enquanto a empresa aguarda
 ativação. A recuperação exige token temporário de uso único e revoga todas as
@@ -121,3 +121,33 @@ SUPER_ADMIN administra assinaturas e indicadores da plataforma. ADMIN e
 VENDEDOR operam comercialmente apenas no próprio tenant. As duas contas de
 plataforma são permanentes e ficam no tenant INTERNA. A recuperação pública de
 senha segue disponível para os demais perfis.
+
+## Fase 05 — Bloco 05.2 — ciclo comercial Stripe
+
+O plano comercial mensal custa BRL 990 centavos por tenant. O Checkout usa
+uma unidade, cartão de crédito e preço fixado pelo backend, sem período de
+teste nem cupons. O ADMIN pode retomar uma sessão aberta e reutilizar o
+cadastro ao contratar novamente. Uma sessão concluída correlaciona o Stripe
+ao tenant. Apenas a fatura do plano em BRL com cobrança confirmada no Stripe
+comprova cobertura. O período vem da linha de assinatura da fatura.
+
+Uma renovação inadimplente mantém a cobertura já paga e concede 72 horas a
+partir de seu término. A regularização amplia a cobertura conforme o novo
+período pago e restabelece a elegibilidade. O cancelamento voluntário encerra a
+cobertura no fim pago, sem carência. Enquanto a Stripe ainda mantiver a
+assinatura, a regularização segue pelo Portal. Uma assinatura encerrada pode
+ser substituída por contratação expressa, no mesmo tenant. Eventos anteriores
+não mudam a assinatura vigente.
+
+VIP vigente e INTERNA não geram Checkout. O ADMIN pode iniciar uma contratação
+expressa após o fim registrado da gratuidade VIP, aproveitando o mesmo tenant.
+A expiração e a revogação continuam auditadas. Conversões VIP que envolveriam
+cobranças existentes ou tentativas incertas ficam bloqueadas. A confirmação
+de cobertura ativa um cadastro inicial pendente e preserva a decisão sobre
+desativação administrativa.
+
+A receita recorrente contratada soma o preço mensal das assinaturas
+COMERCIAL/ATIVA dentro da cobertura paga vigente. Cancelamentos agendados
+permanecem contabilizados até o fim da cobertura ou do agendamento, o que
+ocorrer primeiro. VIP, INTERNA, pendências, carência sem cobertura paga e
+cancelamentos efetivos ficam fora. O indicador representa valor contratado.

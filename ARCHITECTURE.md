@@ -288,3 +288,20 @@ a expiração ainda pendente na mesma transação. Uma futura operação de
 Checkout deve adquirir o mesmo lock antes de persistir a intenção e
 reavaliar a modalidade. A futura reconciliação de pagamentos deve avançar a
 geração ao restaurar acesso após um intervalo sem cobertura.
+
+## Fase 05 — Bloco 05.2 — fronteira Stripe
+
+O cliente dedicado concentra SDK, verificação do webhook e validação das
+leituras canônicas. A reserva de Checkout e sua chave estável são gravadas
+sob lock da assinatura e confirmadas antes dos POSTs Stripe. O monólito
+reconcilia intenções pelo Customer e pela sessão Stripe. A aplicação de
+uma resposta depende da reserva atual e dos vínculos persistidos. As
+mutações VIP usam o mesmo lock da assinatura.
+
+O webhook confirma o registro durável de uma referência mínima. O agendador
+usa uma reserva PostgreSQL com `SKIP LOCKED` para eventos e aplica
+retentativas com intervalo crescente. Leituras remotas acontecem fora das
+transações locais. A projeção comercial revalida revisão e identidade da
+assinatura sob lock antes de aplicar o ciclo. A confirmação da projeção
+precede a conclusão do evento. Reentregas após falha nessa fronteira
+reconsultam o estado canônico.

@@ -45,10 +45,10 @@ class PostgresFlywayIT extends PostgresIntegrationTestSupport {
 
     @Test
     void migrationsAplicamNoBancoVazioReiniciamSemReaplicarEProibemClean() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("8");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("9");
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class))
-                .isEqualTo(8);
+                .isEqualTo(9);
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         assertThat(environment.getProperty("spring.flyway.clean-disabled", Boolean.class)).isTrue();
         assertThat(environment.getProperty("spring.jpa.open-in-view", Boolean.class)).isFalse();
@@ -221,7 +221,9 @@ class PostgresFlywayIT extends PostgresIntegrationTestSupport {
                     insert into refresh_token (id, empresa_id, created_at, updated_at, sessao_id, digest, geracao)
                     values (?, ?, now(), now(), ?, ?, 0)
                     """, UUID.randomUUID(), ativaV6, sessaoV6, AuthService.digest(refreshV6));
-            assertThat(configurarFlyway(url).load().migrate().migrationsExecuted).isEqualTo(2);
+            assertThat(configurarFlyway(url).load().migrate().migrations)
+                    .extracting(migracao -> migracao.version)
+                    .containsExactly("7", "8", "9");
             assertThat(legado.queryForList("""
                     select modalidade || ':' || situacao from assinatura where empresa_id in (?, ?)
                         and num_nonnulls(pago_ate, carencia_ate, ultima_fatura_valida, stripe_customer_id,

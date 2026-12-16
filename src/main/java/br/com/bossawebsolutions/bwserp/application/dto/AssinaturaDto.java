@@ -29,6 +29,15 @@ public final class AssinaturaDto {
     public record RevogacaoVip(@NotBlank @Size(max = 240) String motivo) {
     }
 
+    public record Checkout(String url, Instant expiraEm) {
+    }
+
+    public record Portal(String url) {
+    }
+
+    public record ReceitaRecorrente(String moeda, long assinaturasAtivas, long receitaMensalRecorrenteContratadaCentavos) {
+    }
+
     public record Contagem(ModalidadeAssinatura modalidade, SituacaoAssinatura situacao, long total) {
     }
 }

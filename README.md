@@ -558,3 +558,18 @@ bash HOMOLOGAR_POSTGRES_F041A.sh assinaturas
 
 Consulte o [contrato REST](API_CONTRACT.md#fase-05--bloco-051--assinaturas-e-plataforma)
 e o [relatório de implementação](RELATORIO_FASE_05_BLOCO_01.md).
+
+## Cobrança Stripe — Fase 05, Bloco 05.2
+
+O Checkout, o Portal e o webhook ficam desabilitados por padrão. As variáveis
+estão em `.env.example` e no [relatório do Bloco 05.2](RELATORIO_FASE_05_BLOCO_02.md).
+O [contrato REST](API_CONTRACT.md#fase-05--bloco-052--stripe) descreve as rotas e
+o indicador de receita recorrente mensal contratada.
+
+O gate externo usa PostgreSQL 17 descartável e mocks de Stripe. Requer a
+imagem local `postgres:17.12`, os artefatos Maven no cache e acesso a Docker
+e Bubblewrap.
+
+```bash
+bash HOMOLOGAR_POSTGRES_F041A.sh stripe
+```

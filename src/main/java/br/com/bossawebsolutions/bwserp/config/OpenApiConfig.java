@@ -2,6 +2,7 @@ package br.com.bossawebsolutions.bwserp.config;
 
 import br.com.bossawebsolutions.bwserp.web.controller.AssinaturaController;
 import br.com.bossawebsolutions.bwserp.web.controller.ContaPublicaController;
+import br.com.bossawebsolutions.bwserp.web.controller.StripeWebhookController;
 import io.swagger.v3.oas.annotations.OpenAPIDefinition;
 import io.swagger.v3.oas.annotations.enums.SecuritySchemeIn;
 import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
@@ -36,6 +37,8 @@ import org.springframework.context.annotation.Configuration;
         paramName = "__Host-bwserp-refresh", description = "HttpOnly, Secure, SameSite=Strict, Path=/, sem Domain/Max-Age. Somente endpoints de sessão.")
 @SecurityScheme(name = "csrfHeader", type = SecuritySchemeType.APIKEY, in = SecuritySchemeIn.HEADER,
         paramName = "X-CSRF-TOKEN", description = "Obtido em GET /api/v1/auth/csrf, vinculado ao cookie. Substituir pelo header de login/refresh.")
+@SecurityScheme(name = "stripeSignature", type = SecuritySchemeType.APIKEY, in = SecuritySchemeIn.HEADER,
+        paramName = "Stripe-Signature", description = "Assinatura Stripe do corpo original do evento.")
 public class OpenApiConfig {
 
     private static final Set<String> CONTA_PUBLICA = Set.of(ContaPublicaController.CADASTRO,
@@ -68,6 +71,18 @@ public class OpenApiConfig {
     }
 
     private void documentarOperacao(String path, Operation op) {
+        if (StripeWebhookController.ROTA.equals(path)) {
+            op.getResponses().addApiResponse("400", respostaErro("Corpo, assinatura ou ambiente do evento inválido."));
+            op.getResponses().addApiResponse("405", respostaErro("Método não permitido.").addHeaderObject("Allow",
+                    new Header().description("Métodos suportados pela rota.").schema(new StringSchema())));
+            op.getResponses().addApiResponse("406", respostaErro("Representação não aceitável."));
+            op.getResponses().addApiResponse("415", respostaErro("Enviar o evento como application/json."));
+            op.getResponses().addApiResponse("500", respostaErroInterno());
+            op.getResponses().get("503").setContent(respostaErro("Evento não confirmado. Reenviar.").getContent());
+            op.getResponses().values().forEach(response -> response.addHeaderObject("Cache-Control",
+                    new Header().description("no-store").schema(new StringSchema())));
+            return;
+        }
         boolean publica = CONTA_PUBLICA.contains(path);
         boolean fluxoCookie = path.startsWith("/api/v1/auth/") && !path.endsWith("/me") && !publica;
         if (publica) {
@@ -97,11 +112,8 @@ public class OpenApiConfig {
         }
         for (String status : List.of("400", "401", "403", "404", "409", "500")) {
             if (!op.getResponses().containsKey(status)) {
-                var schema = status.equals("500") ? erroInesperadoSchema() : erroSchema();
-                var conteudo = new Content().addMediaType("application/problem+json", new MediaType().schema(schema));
-                var resposta = new ApiResponse()
-                        .description("ProblemDetail: status, title, detail, code; fieldErrors em validação.")
-                        .content(conteudo);
+                var resposta = "500".equals(status) ? respostaErroInterno()
+                        : respostaErro("ProblemDetail: status, title, detail, code; fieldErrors em validação.");
                 op.getResponses().addApiResponse(status, resposta);
             }
         }
@@ -146,6 +158,12 @@ public class OpenApiConfig {
                                         .schema(new StringSchema())));
             }
         }
+    }
+
+    private ApiResponse respostaErroInterno() {
+        return new ApiResponse().description("Falha inesperada com identificador de correlação.")
+                .content(new Content().addMediaType("application/problem+json",
+                        new MediaType().schema(erroInesperadoSchema())));
     }
 
     private ApiResponse respostaErro(String descricao) {

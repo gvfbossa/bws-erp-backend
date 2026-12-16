@@ -5,6 +5,8 @@ import br.com.bossawebsolutions.bwserp.application.security.AuthCookieFilter;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
 import br.com.bossawebsolutions.bwserp.application.service.AuthService;
 import br.com.bossawebsolutions.bwserp.web.controller.AssinaturaController;
+import br.com.bossawebsolutions.bwserp.web.controller.CobrancaController;
+import br.com.bossawebsolutions.bwserp.web.controller.StripeWebhookController;
 import br.com.bossawebsolutions.bwserp.web.controller.ContaPublicaController;
 import br.com.bossawebsolutions.bwserp.web.exception.ErrosSeguranca;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
@@ -130,9 +132,11 @@ public class SegurancaConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/refresh",
                                 "/api/v1/auth/logout", "/api/v1/auth/logout-all", ContaPublicaController.CADASTRO,
                                 ContaPublicaController.SOLICITACAO, ContaPublicaController.REDEFINICAO,
-                                AssinaturaController.ACESSO).permitAll()
+                                AssinaturaController.ACESSO, StripeWebhookController.ROTA).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf", "/actuator/health").permitAll()
                         .requestMatchers("/api/v1/plataforma/**").hasRole("SUPER_ADMIN")
+                        .requestMatchers(HttpMethod.POST, CobrancaController.CHECKOUT, CobrancaController.PORTAL)
+                                .hasAnyRole("ADMIN", "COBRANCA")
                         .requestMatchers(HttpMethod.GET, AssinaturaController.ROTA).hasAnyRole("ADMIN", "COBRANCA")
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/me").hasAnyRole("ADMIN", "VENDEDOR", "SUPER_ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/produtos", "/api/v1/estoque/entradas",

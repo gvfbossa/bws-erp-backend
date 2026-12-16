@@ -20,8 +20,10 @@ import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoExcepti
 import br.com.bossawebsolutions.bwserp.application.security.AuthCookieFilter;
 import br.com.bossawebsolutions.bwserp.application.security.ContaPublicaLimiter;
 import br.com.bossawebsolutions.bwserp.application.security.LoginLimiter;
+import br.com.bossawebsolutions.bwserp.application.security.Operador;
 import br.com.bossawebsolutions.bwserp.application.service.AuthService;
 import br.com.bossawebsolutions.bwserp.application.service.CadastroEmpresaService;
+import br.com.bossawebsolutions.bwserp.application.service.CheckoutService;
 import br.com.bossawebsolutions.bwserp.application.service.ClienteService;
 import br.com.bossawebsolutions.bwserp.application.service.DashboardService;
 import br.com.bossawebsolutions.bwserp.application.service.EstoqueService;
@@ -31,6 +33,7 @@ import br.com.bossawebsolutions.bwserp.application.service.ProdutoService;
 import br.com.bossawebsolutions.bwserp.application.service.RecuperacaoSenhaService;
 import br.com.bossawebsolutions.bwserp.application.service.UsuarioService;
 import br.com.bossawebsolutions.bwserp.application.service.VendaService;
+import br.com.bossawebsolutions.bwserp.application.service.WebhookStripeService;
 import br.com.bossawebsolutions.bwserp.config.JsonConfig;
 import br.com.bossawebsolutions.bwserp.config.OpenApiConfig;
 import br.com.bossawebsolutions.bwserp.config.SegurancaConfig;
@@ -47,6 +50,7 @@ import br.com.bossawebsolutions.bwserp.domain.support.EntidadesFixture;
 import br.com.bossawebsolutions.bwserp.web.exception.Erros;
 import br.com.bossawebsolutions.bwserp.web.exception.ErrosSeguranca;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -93,7 +97,8 @@ import tools.jackson.databind.node.ObjectNode;
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @WebMvcTest(controllers = { AuthController.class, UsuariosController.class, ProdutoController.class,
         ClienteController.class, EstoqueController.class, VendaController.class, DashboardController.class,
-        OperacaoController.class, ContaPublicaController.class, AssinaturaController.class, PlataformaController.class })
+        OperacaoController.class, ContaPublicaController.class, AssinaturaController.class, PlataformaController.class,
+        CobrancaController.class, StripeWebhookController.class })
 @Import({ AuthCookieFilter.class, SegurancaConfig.class, LoginLimiter.class, ContaPublicaLimiter.class, Erros.class,
         ErrosSeguranca.class, OpenApiConfig.class, JsonConfig.class })
 @ImportAutoConfiguration({ SpringDocConfiguration.class, SpringDocWebMvcConfiguration.class,
@@ -103,7 +108,8 @@ import tools.jackson.databind.node.ObjectNode;
         "bwserp.cors-origins=http://localhost:4200" })
 @MockitoBean(types = { UsuarioService.class, AuthService.class, ProdutoService.class, ClienteService.class,
         EstoqueService.class, VendaService.class, DashboardService.class, OperacaoService.class,
-        CadastroEmpresaService.class, RecuperacaoSenhaService.class, PlataformaService.class })
+        CadastroEmpresaService.class, RecuperacaoSenhaService.class, PlataformaService.class,
+        CheckoutService.class, WebhookStripeService.class })
 class SegurancaMvcTest {
 
     private final AuthCookieFilter cookies;
@@ -133,12 +139,15 @@ class SegurancaMvcTest {
     private final CadastroEmpresaService cadastroPublico;
 
     private final RecuperacaoSenhaService recuperacaoSenha;
+    private final CheckoutService cobrancaStripe;
+    private final WebhookStripeService webhookStripe;
 
     @Autowired
     SegurancaMvcTest(JsonMapper json, MockMvc mvc, JwtEncoder encoder, UsuarioService usuarios, AuthService auth,
             ProdutoService produtos, ClienteService clientes, EstoqueService estoque, VendaService vendas,
             DashboardService dashboard, AuthCookieFilter cookies, OperacaoService operacoes,
-            CadastroEmpresaService cadastroPublico, RecuperacaoSenhaService recuperacaoSenha) {
+            CadastroEmpresaService cadastroPublico, RecuperacaoSenhaService recuperacaoSenha,
+            CheckoutService cobrancaStripe, WebhookStripeService webhookStripe) {
         this.cookies = cookies;
         this.json = json;
         this.mvc = mvc;
@@ -153,6 +162,8 @@ class SegurancaMvcTest {
         this.operacoes = operacoes;
         this.cadastroPublico = cadastroPublico;
         this.recuperacaoSenha = recuperacaoSenha;
+        this.cobrancaStripe = cobrancaStripe;
+        this.webhookStripe = webhookStripe;
     }
 
     UUID id = UUID.randomUUID();
@@ -190,12 +201,38 @@ class SegurancaMvcTest {
                 JwtEncoderParameters.from(header, claims.claim("cobranca", true).build())).getTokenValue();
         mvc.perform(get("/api/v1/assinatura").header("Authorization", cobranca))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(post(CobrancaController.CHECKOUT).header("Authorization", cobranca))
+                .andExpect(status().isAccepted()).andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(post(CobrancaController.PORTAL).header("Authorization", cobranca))
+                .andExpect(status().isOk());
+        var operador = new Operador(admin.getId(), admin.getEmpresaId(), Perfil.ADMIN);
+        verify(cobrancaStripe).contratar(operador);
+        verify(cobrancaStripe).portal(operador);
+        mvc.perform(post(CobrancaController.CHECKOUT).header("Authorization", plataforma))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(CobrancaController.CHECKOUT).header("Authorization", "Bearer " + token(Perfil.VENDEDOR)))
+                .andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/usuarios").header("Authorization", cobranca)).andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/auth/me").header("Authorization", cobranca)).andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/plataforma/indicadores").header("Authorization", cobranca))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/plataforma/indicadores").header("Authorization", "Bearer " + token(Perfil.ADMIN)))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void webhookUsaHeaderStripeSemBearerENaoLiberaCheckoutAnonimo() throws Exception {
+        byte[] corpo = "{ \"sintetico\":true }".getBytes(StandardCharsets.UTF_8);
+        mvc.perform(post(StripeWebhookController.ROTA).contentType("application/json")
+                .content(corpo).header("Stripe-Signature", "assinatura-sintetica"))
+                .andExpect(status().isNoContent()).andExpect(header().string("Cache-Control", "no-store"));
+        verify(webhookStripe).receber(corpo, "assinatura-sintetica");
+        mvc.perform(post(StripeWebhookController.ROTA).contentType("application/json").content("{}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(StripeWebhookController.ROTA).contentType("application/json")
+                .content("x".repeat(256 * 1024 + 1)).header("Stripe-Signature", "assinatura-sintetica"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(CobrancaController.CHECKOUT)).andExpect(status().isUnauthorized());
     }
 
     private RequestPostProcessor antiforgery() {
@@ -252,14 +289,20 @@ class SegurancaMvcTest {
                     .path("properties").has("eventId")).isFalse();
             assertThat(respostas.has("405")).isTrue();
             assertThat(respostas.has("406")).isTrue();
-            assertThat(respostas.path("401").path("headers").has("WWW-Authenticate")).isTrue();
+            if (StripeWebhookController.ROTA.equals(path.getKey())) {
+                assertThat(operacao.getValue().path("security").get(0).has("stripeSignature")).isTrue();
+                assertThat(respostas.has("204")).isTrue();
+                assertThat(respostas.has("503")).isTrue();
+            } else {
+                assertThat(respostas.path("401").path("headers").has("WWW-Authenticate")).isTrue();
+            }
             assertThat(respostas.path("405").path("headers").has("Allow")).isTrue();
             assertThat(respostas.has("415")).isEqualTo(operacao.getValue().has("requestBody"));
             assertThat(respostas.has("429")).isEqualTo(List.of("/api/v1/auth/login", ContaPublicaController.CADASTRO,
                     ContaPublicaController.SOLICITACAO, ContaPublicaController.REDEFINICAO, AssinaturaController.ACESSO)
                     .contains(path.getKey()));
         }));
-        assertThat(api.path("paths").size()).isEqualTo(35);
+        assertThat(api.path("paths").size()).isEqualTo(39);
         var acesso = api.path("paths").path(AssinaturaController.ACESSO).path("post");
         assertThat(acesso.path("security").isArray()).isTrue();
         assertThat(acesso.path("security").size()).isZero();
