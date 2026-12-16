@@ -1210,3 +1210,67 @@ em SQL no PostgreSQL 16.8 monousuário, com upgrade sintético da V9. O gate
 PostgreSQL 17 com Testcontainers parou na inicialização por falta de acesso
 ao Docker. A validação de recorrência em Elements segue pendente até a
 homologação externa. [Relatório do Bloco 08B](RELATORIO_FASE_05_BLOCO_08B.md)
+
+## Fase 05 — Bloco 08D — Preparação da homologação integrada
+
+O harness 05.6 agora prepara o retorno HTTPS e a chave publicável de teste
+em cópia descartável. O novo gate integra Angular, API, PostgreSQL e
+fixtures Stripe locais, exercitando retomada e reconciliação com webhook
+assinado. A escolha por simuladores nas duas fronteiras Stripe mantém o
+adaptador Java e os contratos HTTP do ERP em exercício. O frontend foi
+alinhado ao Stripe.js Endive e à exigência de ler e exibir o total da sessão,
+com e-mail informado à confirmação quando ausente no provedor.
+
+Build limpo do backend com 504 testes isolados, prova do SDK Java com a
+fixture e 62 testes direcionados do frontend aprovados. Docker, TCP de
+loopback e Chromium impediram a execução do gate completo neste runner.
+O resultado final informado pelo operador consta na consolidação abaixo.
+O roteiro e os critérios estão no [relatório 08D](RELATORIO_FASE_05_BLOCO_08D.md).
+
+### Incidente externo do Bloco 08D
+
+O ERP retornou 202 depois de o Sandbox criar a Checkout Session. O SDK Java
+e o adaptador aceitaram a reconstrução dos atributos confirmados. A causa
+raiz ficou pendente de comprovação dos campos internos do item e das demais
+validações da sessão e da tentativa. A fixture passou a representar a
+sessão aberta e não paga. O frontend diferencia espera pelos campos de
+pagamento e confirmação após envio. Os testes e os dados sanitizados
+necessários para concluir o diagnóstico constam no
+[relatório 08D](RELATORIO_FASE_05_BLOCO_08D.md#incidente-externo--checkout-do-erp-retorna-202).
+
+### Diagnóstico temporário do Checkout 202
+
+O modo externo do harness aceita `--diagnostico-202` para isolar em um
+arquivo privado a etapa e o motivo dos retornos vazios, as validações e a
+forma da resposta Stripe antes da desserialização do SDK. A instrumentação
+fica desligada por padrão, exclui o modo live e conserva as regras e
+respostas do ERP. A validação dirigida passou com 267 testes. O uso e os
+limites estão no [relatório 08D](RELATORIO_FASE_05_BLOCO_08D.md#diagnóstico-temporário-do-http-202).
+
+### Correção da validação do client_secret
+
+A captura autorizada no Sandbox localizou o 202 no filtro de alfabeto e
+comprimento do segredo. O adaptador agora preserva o valor opaco recebido
+da Stripe e exige uma string presente, não em branco e sem controles ISO.
+As validações da sessão e a instrumentação do 08D foram preservadas. A
+regressão usou apenas valores sintéticos. [Relatório 08D](RELATORIO_FASE_05_BLOCO_08D.md#correção-do-client_secret)
+
+### UX-008 e UX-009 — Cobertura assíncrona e confirmação no dashboard
+
+Após o pagamento, o frontend mantém a consulta sequencial de cobertura
+por até 150 s, incluindo o estado de processamento com Portal disponível.
+A autenticação e a navegação seguem a verificação da identidade da sessão.
+O snackbar de sucesso abre no dashboard após a navegação. A regressão usa
+relógio simulado para validar cobertura tardia e recuperação de um 202
+explícito da troca. [Relatório 08D](RELATORIO_FASE_05_BLOCO_08D.md#ux-008-e-ux-009--confirmação-assíncrona)
+
+### Consolidação da homologação 08D
+
+O operador aprovou todos os cenários Playwright controlados após UX-008 e
+UX-009, o gate integrado-simulado (PostgreSQL 17, HTTPS, cookies seguros,
+Playwright 1/1, inbox reconciliada e limpeza sem remoção de volumes) e o
+fluxo principal no Stripe Sandbox até o dashboard automático. O snackbar
+passou na automação e segue pendente de confirmação visual manual. UX-007,
+UX-009 e UX-010 ficaram registradas para a Fase 06. As pendências
+pré-comerciais e a autorização de lançamento permanecem em aberto.
+[Consolidação do Bloco 08D](RELATORIO_FASE_05_BLOCO_08D.md#resultado-final-informado-pelo-operador)

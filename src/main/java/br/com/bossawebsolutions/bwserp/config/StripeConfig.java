@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.config;
 
+import br.com.bossawebsolutions.bwserp.application.support.DiagnosticoCheckout;
 import com.stripe.StripeClient;
 import java.net.URI;
 import java.time.Clock;
@@ -8,6 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import tools.jackson.databind.json.JsonMapper;
 
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(StripeConfig.Propriedades.class)
@@ -20,13 +22,16 @@ public class StripeConfig {
 
     @Bean
     @ConditionalOnProperty(prefix = "bwserp.stripe", name = "habilitado", havingValue = "true")
-    StripeClient stripeSdk(Propriedades propriedades) {
-        return StripeClient.builder()
+    StripeClient stripeSdk(Propriedades propriedades, JsonMapper json) {
+        var builder = StripeClient.builder()
                 .setApiKey(propriedades.chave())
                 .setConnectTimeout(propriedades.timeoutConexaoMs())
                 .setReadTimeout(propriedades.timeoutLeituraMs())
-                .setMaxNetworkRetries(0)
-                .build();
+                .setMaxNetworkRetries(0);
+        if (!propriedades.live() && DiagnosticoCheckout.habilitado()) {
+            builder.setHttpClient(DiagnosticoCheckout.transporte(json));
+        }
+        return builder.build();
     }
 
     @ConfigurationProperties("bwserp.stripe")

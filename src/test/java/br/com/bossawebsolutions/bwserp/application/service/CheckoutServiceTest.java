@@ -27,6 +27,10 @@ import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
 import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
 import br.com.bossawebsolutions.bwserp.domain.repository.AssinaturaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.TentativaCheckoutRepository;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -35,6 +39,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
@@ -177,6 +182,62 @@ class CheckoutServiceTest {
         assertThat(checkout.consultarContratacao(token, fluxo).estado()).isEqualTo(EstadoContratacao.PROCESSANDO);
         assertThat(assinatura.elegivel(AGORA)).isFalse();
         verify(stripe, times(1)).criarCliente(eq(empresa.getId()), any());
+    }
+
+    @Test
+    void diagnosticoDistingueExpiracaoEPriceDivergentePreservandoRespostaVazia() {
+        String propriedade = "bwserp.homologacao.checkout202";
+        String anterior = System.getProperty(propriedade);
+        var logger = (Logger) LoggerFactory.getLogger("bwserp.homologacao.checkout202");
+        Level nivel = logger.getLevel();
+        boolean aditivo = logger.isAdditive();
+        var captura = new ListAppender<ILoggingEvent>();
+        captura.start();
+        logger.setLevel(Level.DEBUG);
+        logger.setAdditive(false);
+        logger.addAppender(captura);
+        String token = "s".repeat(43);
+        UUID fluxo = UUID.randomUUID();
+        prepararElements(token, fluxo);
+        when(stripe.criarSessao(any(), eq(empresa.getId()), eq(CLIENTE), eq(PRECO), any(), any(),
+                eq(ModoCheckout.ELEMENTS))).thenAnswer(invocacao -> elements("open", null, AGORA));
+        try {
+            System.clearProperty(propriedade);
+            assertThat(checkout.contratarElements(token, fluxo)).isNull();
+            assertThat(captura.list).isEmpty();
+
+            System.setProperty(propriedade, "true");
+            when(stripe.consultarSessao("cs_test_sintetica", PRECO)).thenReturn(
+                    elements("open", null, AGORA),
+                    new StripeDados.Sessao("cs_test_sintetica", salva.get().getId(), empresa.getId(), CLIENTE,
+                            null, "price_divergente_sigiloso", "open", null, AGORA.plusSeconds(60),
+                            ModoCheckout.ELEMENTS, "segredo_sigiloso"));
+            assertThat(checkout.contratarElements(token, fluxo)).isNull();
+            assertThat(checkout.contratarElements(token, fluxo)).isNull();
+            var mensagens = captura.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+            assertThat(mensagens)
+                    .anyMatch(msg -> msg.endsWith("criterio=aplicacao.expiracao_futura resultado=false"))
+                    .anyMatch(msg -> msg.endsWith("criterio=aplicacao.customer_corresponde resultado=true"))
+                    .anyMatch(msg -> msg.endsWith("criterio=aplicacao.price_corresponde resultado=false"))
+                    .anyMatch(msg -> msg.endsWith("etapa=checkout_202 motivo=sem_sessao_utilizavel"));
+            assertThat(String.join("\n", mensagens)).doesNotContain(token, fluxo.toString(),
+                    "price_divergente_sigiloso", "segredo_sigiloso");
+
+            captura.list.clear();
+            when(stripe.live()).thenReturn(true);
+            assertThatThrownBy(() -> checkout.contratarElements(token, fluxo)).isInstanceOf(RegraException.class);
+            assertThat(captura.list).isEmpty();
+        } finally {
+            if (anterior == null) {
+                System.clearProperty(propriedade);
+            } else {
+                System.setProperty(propriedade, anterior);
+            }
+            logger.detachAppender(captura);
+            logger.setAdditive(aditivo);
+            logger.setLevel(nivel);
+            captura.stop();
+        }
     }
 
     @Test

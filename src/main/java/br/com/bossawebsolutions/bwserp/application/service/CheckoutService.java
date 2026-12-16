@@ -1,5 +1,8 @@
 package br.com.bossawebsolutions.bwserp.application.service;
 
+import static br.com.bossawebsolutions.bwserp.application.support.DiagnosticoCheckout.evento;
+import static br.com.bossawebsolutions.bwserp.application.support.DiagnosticoCheckout.verificar;
+
 import br.com.bossawebsolutions.bwserp.application.dto.AcaoContratacao;
 import br.com.bossawebsolutions.bwserp.application.dto.AssinaturaDto;
 import br.com.bossawebsolutions.bwserp.application.dto.ContratacaoDto;
@@ -8,6 +11,7 @@ import br.com.bossawebsolutions.bwserp.application.dto.StripeDados;
 import br.com.bossawebsolutions.bwserp.application.exception.StripeIndisponivelException;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
 import br.com.bossawebsolutions.bwserp.application.support.ClienteStripe;
+import br.com.bossawebsolutions.bwserp.application.support.DiagnosticoCheckout;
 import br.com.bossawebsolutions.bwserp.domain.entity.Assinatura;
 import br.com.bossawebsolutions.bwserp.domain.entity.TentativaCheckout;
 import br.com.bossawebsolutions.bwserp.domain.enums.EstadoCheckout;
@@ -63,30 +67,59 @@ public class CheckoutService {
     }
 
     public ContratacaoDto.Checkout contratarElements(String token, UUID fluxo) {
+        if (!DiagnosticoCheckout.habilitado() || stripe.live()) {
+            return prepararElements(token, fluxo);
+        }
+        DiagnosticoCheckout.iniciar();
+        try {
+            return prepararElements(token, fluxo);
+        } finally {
+            DiagnosticoCheckout.encerrar();
+        }
+    }
+
+    private ContratacaoDto.Checkout prepararElements(String token, UUID fluxo) {
         Reserva reserva = tx.execute(status -> {
             var assinatura = auth.assinaturaDaContratacao(token, fluxo);
             exigirHabilitado();
             if (assinatura.getStripeSubscriptionId() != null && !assinatura.isStripeTerminal()
                     && Objects.equals(assinatura.getStripeModoLive(), stripe.live())
                     && assinatura.situacaoEm(relogioVigencia.instant()) == SituacaoAssinatura.PENDENTE_PAGAMENTO) {
+                evento("reserva", "assinatura_vinculada_aguarda_cobertura");
                 return null;
             }
             return reservar(assinatura, ModoCheckout.ELEMENTS);
         });
-        var sessao = reserva == null ? null : executar(reserva, true);
+        if (reserva == null) {
+            evento("checkout_202", "sem_reserva");
+            return null;
+        }
+        var sessao = executar(reserva, true);
         if (sessao == null) {
+            evento("checkout_202", "sem_sessao_utilizavel");
             return null;
         }
         // A chamada ao provedor acontece sem locks. Revalidar antes de entregar a credencial da Stripe.
         return tx.execute(status -> {
             var assinatura = auth.assinaturaDaContratacao(token, fluxo);
-            if (!assinatura.permiteCheckout(relogioVigencia.instant())
-                    || !sessao.expiraEm().isAfter(clock.instant())) {
+            if (!verificar("entrega.checkout_permitido", assinatura.permiteCheckout(relogioVigencia.instant()))
+                    || !verificar("entrega.expiracao_futura", sessao.expiraEm().isAfter(clock.instant()))) {
+                evento("checkout_202", "revalidacao_da_entrega_rejeitada");
                 return null;
             }
-            return tentativas.findByIdAndAssinaturaEmpresaId(sessao.tentativa(), assinatura.getEmpresa().getId())
-                    .filter(t -> t.abertaEm(clock.instant()) && sessao.id().equals(t.getStripeSessionId()))
-                    .map(t -> new ContratacaoDto.Checkout(sessao.clientSecret(), sessao.expiraEm())).orElse(null);
+            var tentativa = tentativas.findByIdAndAssinaturaEmpresaId(sessao.tentativa(), assinatura.getEmpresa().getId());
+            if (!verificar("entrega.tentativa_do_tenant", tentativa.isPresent())) {
+                evento("checkout_202", "tentativa_do_tenant_ausente");
+                return null;
+            }
+            var atual = tentativa.orElseThrow();
+            if (!verificar("entrega.tentativa_aberta", atual.abertaEm(clock.instant()))
+                    || !verificar("entrega.sessao_corresponde", sessao.id().equals(atual.getStripeSessionId()))) {
+                evento("checkout_202", "tentativa_mudou_antes_da_entrega");
+                return null;
+            }
+            evento("checkout_200", "sessao_entregue");
+            return new ContratacaoDto.Checkout(sessao.clientSecret(), sessao.expiraEm());
         });
     }
 
@@ -209,7 +242,12 @@ public class CheckoutService {
             tentativa = tentativas.save(new TentativaCheckout(
                     assinatura, agora, stripe.live(), stripe.preco(), modoSolicitado));
         }
-        if (tentativa.emProcessamento(agora) || !Objects.equals(tentativa.getStripeModoLive(), stripe.live())) {
+        if (tentativa.emProcessamento(agora)) {
+            evento("reserva", "ocupada");
+            return null;
+        }
+        if (!Objects.equals(tentativa.getStripeModoLive(), stripe.live())) {
+            evento("reserva", "ambiente_da_tentativa_divergente");
             return null;
         }
         return new Reserva(assinatura.getEmpresa().getId(), tentativa.getId(), tentativa.reservar(agora),
@@ -229,10 +267,12 @@ public class CheckoutService {
                     throw e;
                 }
                 reagendar(reserva);
+                evento("preco", "validacao_indisponivel_reagendada");
                 return null;
             }
         }
 
+        String etapa = "customer";
         try {
             String cliente = reserva.cliente();
             if (cliente == null) {
@@ -241,28 +281,40 @@ public class CheckoutService {
                 } else {
                     cliente = stripe.recuperarCliente(reserva.empresa());
                 }
-                if (cliente == null || !vincularCliente(reserva, cliente)) {
+                if (cliente == null) {
                     reagendar(reserva);
+                    evento("customer", "ausente");
+                    return null;
+                }
+                if (!vincularCliente(reserva, cliente)) {
+                    reagendar(reserva);
+                    evento("customer", "reserva_perdida_antes_do_vinculo");
                     return null;
                 }
             }
 
             StripeDados.Sessao sessao;
             if (reserva.sessao() != null) {
+                etapa = "sessao_consulta";
                 sessao = stripe.consultarSessao(reserva.sessao(), reserva.preco());
             } else if (criar && clock.instant().isBefore(reserva.iniciada().plus(Duration.ofHours(22)))) {
+                etapa = "sessao_criacao";
                 sessao = criarSessao(reserva, cliente);
             } else {
+                etapa = "sessao_recuperacao";
                 sessao = stripe.recuperarSessao(cliente, reserva.tentativa(), reserva.preco());
             }
             if (sessao != null) {
+                etapa = "sessao_aplicacao";
                 return aplicarSessaoReservada(reserva, sessao);
             }
         } catch (StripeIndisponivelException e) {
             reagendar(reserva);
+            evento(etapa, "stripe_indisponivel_reagendada");
             return null;
         }
         reagendar(reserva);
+        evento(etapa, "sem_sessao_correlacionada");
         return null;
     }
 
@@ -292,26 +344,52 @@ public class CheckoutService {
         return tx.execute(status -> {
             var assinatura = assinaturas.bloquear(reserva.empresa()).orElseThrow(RegraException::ausente);
             var tentativa = tentativas.findById(reserva.tentativa()).orElseThrow(RegraException::ausente);
-            if (!tentativa.temReserva(reserva.token()) || !aplicarSessao(assinatura, tentativa, sessao)) {
+            if (!tentativa.temReserva(reserva.token())) {
+                evento("sessao_aplicacao", "reserva_perdida");
                 return null;
             }
-            return "open".equals(sessao.estado()) && sessao.expiraEm().isAfter(clock.instant())
-                    ? sessao : null;
+            if (!aplicarSessao(assinatura, tentativa, sessao)) {
+                evento("sessao_aplicacao", "sessao_rejeitada");
+                return null;
+            }
+            if (!verificar("aplicacao.sessao_aberta", "open".equals(sessao.estado()))) {
+                evento("sessao_aplicacao", "sessao_nao_aberta");
+                return null;
+            }
+            if (!verificar("aplicacao.expiracao_futura", sessao.expiraEm().isAfter(clock.instant()))) {
+                evento("sessao_aplicacao", "sessao_expirada");
+                return null;
+            }
+            return sessao;
         });
     }
 
     private boolean aplicarSessao(Assinatura assinatura, TentativaCheckout tentativa, StripeDados.Sessao sessao) {
         Instant agora = clock.instant();
         Instant vigencia = relogioVigencia.instant();
-        if (!assinatura.permiteCheckout(vigencia) || !Objects.equals(tentativa.getStripeModoLive(), stripe.live())
-                || !Objects.equals(assinatura.getStripeModoLive(), stripe.live())
-                || !tentativa.getId().equals(sessao.tentativa()) || !assinatura.getEmpresa().getId().equals(sessao.empresa())
-                || !Objects.equals(assinatura.getStripeCustomerId(), sessao.cliente())
-                || !Objects.equals(tentativa.getStripePriceId(), sessao.preco())
-                || tentativa.getModoCheckout() != sessao.modo()
-                || (sessao.modo() == ModoCheckout.ELEMENTS && "open".equals(sessao.estado())
-                        && (sessao.clientSecret() == null || sessao.clientSecret().isBlank()))
-                || (tentativa.getStripeSessionId() != null && !tentativa.getStripeSessionId().equals(sessao.id()))) {
+        if (!verificar("aplicacao.checkout_permitido", assinatura.permiteCheckout(vigencia))
+                || !verificar("aplicacao.ambiente_tentativa",
+                        Objects.equals(tentativa.getStripeModoLive(), stripe.live()))
+                || !verificar("aplicacao.ambiente_assinatura",
+                        Objects.equals(assinatura.getStripeModoLive(), stripe.live()))) {
+            tentativa.reagendar(agora);
+            return false;
+        }
+        boolean tentativaCorresponde = verificar("aplicacao.tentativa_corresponde",
+                tentativa.getId().equals(sessao.tentativa()));
+        boolean tenantCorresponde = verificar("aplicacao.tenant_corresponde",
+                assinatura.getEmpresa().getId().equals(sessao.empresa()));
+        boolean customerCorresponde = verificar("aplicacao.customer_corresponde",
+                Objects.equals(assinatura.getStripeCustomerId(), sessao.cliente()));
+        boolean priceCorresponde = verificar("aplicacao.price_corresponde",
+                Objects.equals(tentativa.getStripePriceId(), sessao.preco()));
+        if (!tentativaCorresponde || !tenantCorresponde || !customerCorresponde || !priceCorresponde
+                || !verificar("aplicacao.modo_corresponde", tentativa.getModoCheckout() == sessao.modo())
+                || !verificar("aplicacao.segredo_disponivel", sessao.modo() != ModoCheckout.ELEMENTS
+                        || !"open".equals(sessao.estado())
+                        || (sessao.clientSecret() != null && !sessao.clientSecret().isBlank()))
+                || !verificar("aplicacao.sessao_corresponde", tentativa.getStripeSessionId() == null
+                        || tentativa.getStripeSessionId().equals(sessao.id()))) {
             tentativa.reagendar(agora);
             return false;
         }
@@ -325,6 +403,7 @@ public class CheckoutService {
             }
             case "complete" -> {
                 if (sessao.assinatura() == null) {
+                    evento("sessao_aplicacao", "sessao_completa_sem_assinatura");
                     tentativa.reagendar(agora);
                     return false;
                 }
@@ -332,6 +411,7 @@ public class CheckoutService {
                 tentativa.encerrar(sessao.id(), sessao.assinatura(), sessao.expiraEm());
             }
             default -> {
+                evento("sessao_aplicacao", "estado_remoto_incompativel");
                 tentativa.reagendar(agora);
                 return false;
             }

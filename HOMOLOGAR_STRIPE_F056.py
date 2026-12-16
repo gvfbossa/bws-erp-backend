@@ -3,6 +3,7 @@
 
 import argparse
 from base64 import b64encode
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
@@ -15,17 +16,25 @@ import socket
 import ssl
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.error import URLError
 from urllib.request import HTTPSHandler, ProxyHandler, build_opener
+from zipfile import ZipFile
 
 
 BACKEND = Path(__file__).resolve().parent
 FRONTEND = (BACKEND / "../../frontend/bws-erp").resolve()
 ORIGEM = "https://127.0.0.1:4303"
+RETORNO_ELEMENTS = "/assinatura/contratacao/retorno"
+ARQUIVOS_08D = BACKEND / "homologacao-f058d"
+CHAVE_PUBLICAVEL = "BWSERP_STRIPE_CHAVE_PUBLICAVEL"
+META_PUBLICAVEL = '<meta name="bws-stripe-publishable-key" content="" />'
+PUBLICAVEL_TESTE = r"pk_test_[A-Za-z0-9]+"
 HARNESS = BACKEND / "HOMOLOGAR_POSTGRES_F041A.sh"
 CAMPOS_STRIPE = {
+    CHAVE_PUBLICAVEL: PUBLICAVEL_TESTE,
     "BWSERP_STRIPE_CHAVE": r"(?:rk|sk)_test_[A-Za-z0-9]+",
     "BWSERP_STRIPE_SEGREDO_WEBHOOK": r"whsec_[A-Za-z0-9]+",
     "BWSERP_STRIPE_PRECO": r"price_[A-Za-z0-9]+",
@@ -187,8 +196,8 @@ def encerrar(processo):
             processo.wait()
 
 
-def aguardar(etapa, condicao, processos, continuar):
-    limite = time.monotonic() + 60
+def aguardar(etapa, condicao, processos, continuar, *, prazo=60):
+    limite = time.monotonic() + prazo
     while time.monotonic() < limite:
         continuar()
         if any(processo.poll() is not None for processo in processos):
@@ -218,7 +227,44 @@ def http_ok(cliente, url, *, html=False, csrf=False):
         return False
 
 
-def servir(modo, stripe, execucao, runtime, env, continuar):
+def configurar_publicavel(index, chave):
+    if not re.fullmatch(PUBLICAVEL_TESTE, chave):
+        raise Falha("Chave publicável de teste inválida.")
+    html = index.read_text()
+    if html.count(META_PUBLICAVEL) != 1:
+        raise Falha("Meta da chave publicável não encontrada na cópia do Angular.")
+    meta = META_PUBLICAVEL.replace('content=""', f'content="{chave}"')
+    index.write_text(html.replace(META_PUBLICAVEL, meta))
+
+
+def carregar_simulador():
+    sys.path.insert(0, str(ARQUIVOS_08D))
+    cache_bytecode = sys.dont_write_bytecode
+    try:
+        sys.dont_write_bytecode = True
+        import stripe_simulado
+
+        return stripe_simulado
+    finally:
+        sys.dont_write_bytecode = cache_bytecode
+        sys.path.pop(0)
+
+
+def comando_backend(jar, runtime, simulador):
+    if not simulador:
+        return ["java", "-jar", jar]
+    pasta = runtime / "backend"
+    with ZipFile(jar) as pacote:
+        membros = (
+            nome for nome in pacote.namelist()
+            if nome.startswith(("BOOT-INF/classes/", "BOOT-INF/lib/"))
+        )
+        pacote.extractall(pasta, membros)
+    classpath = os.pathsep.join(str(pasta / nome) for nome in ("BOOT-INF/classes", "BOOT-INF/lib/*"))
+    return ["java", "-cp", classpath, ARQUIVOS_08D / "StripeSimulado.java"]
+
+
+def servir(modo, stripe, execucao, runtime, env, continuar, diagnostico_202):
     psql, db_env, db = verificar_banco(execucao / "active/connection.properties", env)
     with socket.socket() as porta_livre:
         porta_livre.bind(("127.0.0.1", 0))
@@ -267,6 +313,7 @@ def servir(modo, stripe, execucao, runtime, env, continuar):
             "BWSERP_STRIPE_URL_SUCESSO": ORIGEM + "/assinatura/retorno/sucesso",
             "BWSERP_STRIPE_URL_CANCELAMENTO": ORIGEM + "/assinatura/retorno/cancelamento",
             "BWSERP_STRIPE_URL_PORTAL": ORIGEM + "/minha-assinatura",
+            "BWSERP_STRIPE_URL_ELEMENTS": ORIGEM + RETORNO_ELEMENTS,
         }
     )
     contas = {}
@@ -284,7 +331,35 @@ def servir(modo, stripe, execucao, runtime, env, continuar):
     arquivo_contas.write_text(json.dumps(contas, indent=4) + "\n")
 
     jar = execucao / "build/target/bwserp-backend-0.1.0-SNAPSHOT.jar"
-    backend = iniciar("backend", ["java", "-jar", jar], backend_env, runtime)
+    simulador = carregar_simulador() if modo == "integrado-simulado" else None
+    provedor = simulador.servir_stripe(api, ORIGEM + RETORNO_ELEMENTS) if simulador else nullcontext()
+    with provedor as stripe_local:
+        if simulador:
+            backend_env |= {
+                "BWSERP_STRIPE_HABILITADO": "true",
+                "BWSERP_STRIPE_CHAVE": simulador.CHAVE,
+                "BWSERP_STRIPE_SEGREDO_WEBHOOK": simulador.SEGREDO,
+                "BWSERP_STRIPE_PRECO": simulador.PRECO["id"],
+                "BWSERP_STRIPE_CONFIGURACAO_PORTAL": "bpc_Sintetico",
+                "BWSERP_F058D_STRIPE_LOCAL": stripe_local,
+            }
+        comando = comando_backend(jar, runtime, simulador)
+        if diagnostico_202:
+            arquivo_diagnostico = runtime / "checkout-202.log"
+            arquivo_diagnostico.touch(mode=0o600, exist_ok=False)
+            backend_env |= {
+                "LOGGING_CONFIG": (ARQUIVOS_08D / "logback-checkout-202.xml").as_uri(),
+                "BWSERP_F058D_DIAGNOSTICO_ARQUIVO": str(arquivo_diagnostico),
+            }
+            comando.insert(1, "-Dbwserp.homologacao.checkout202=true")
+            print(f"Diagnóstico sanitizado (0600): {arquivo_diagnostico}", flush=True)
+        backend = iniciar("backend", comando, backend_env, runtime)
+        servir_preview(modo, backend, api, certificado, chave, psql, db_env, env, runtime,
+                       arquivo_contas, stripe_local, continuar)
+
+
+def servir_preview(modo, backend, api, certificado, chave, psql, db_env, env, runtime,
+                   arquivo_contas, stripe_local, continuar):
     try:
         cliente = build_opener(ProxyHandler({}))
         aguardar(
@@ -322,6 +397,7 @@ def servir(modo, stripe, execucao, runtime, env, continuar):
                 "/assinatura/retorno/sucesso",
                 "/assinatura/retorno/cancelamento",
                 "/minha-assinatura",
+                RETORNO_ELEMENTS,
             ):
                 aguardar(
                     "Retorno HTTPS do Angular",
@@ -341,7 +417,34 @@ def servir(modo, stripe, execucao, runtime, env, continuar):
                 "PostgreSQL 17, bootstrap, retornos HTTPS e cookie seguro verificados.",
                 flush=True,
             )
-            if modo != "verificar":
+            if modo == "integrado-simulado":
+                executar(
+                    "Jornada Playwright integrada com Stripe simulado",
+                    ["node", "node_modules/@playwright/test/cli.js", "test",
+                     "-c", "playwright.contract-integrated.config.ts"],
+                    env | {
+                        "BWS_F058D_RUNTIME": str(runtime),
+                        "BWS_F058D_STRIPE_LOCAL": stripe_local,
+                        "PLAYWRIGHT_BROWSERS_PATH": str(FRONTEND / ".cache/ms-playwright"),
+                    },
+                    cwd=FRONTEND,
+                    exibir=True,
+                    timeout=250,
+                )
+                consulta = (
+                    "SELECT count(*), count(concluido_em) FROM evento_stripe "
+                    "WHERE evento_id IN ('evt_in_1', 'evt_in_2', 'evt_cs_test_sim1', 'evt_cs_test_sim2')"
+                )
+                aguardar(
+                    "Conclusão dos quatro eventos únicos",
+                    lambda: executar("Inbox Stripe", [*psql, consulta], db_env, capturar=True,
+                                     timeout=5) == "4|4",
+                    [backend, preview],
+                    continuar,
+                    prazo=130,
+                )
+                print("Inbox deduplicada e reconciliada.", flush=True)
+            elif modo != "verificar":
                 print(
                     f"Frontend: {ORIGEM}\nAPI: {api}\nCertificado: {certificado}\n"
                     f"Contas sintéticas (0600): {arquivo_contas}\nCtrl+C encerra a sessão.",
@@ -359,13 +462,23 @@ def servir(modo, stripe, execucao, runtime, env, continuar):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("modo", choices=("verificar", "local", "sandbox-autorizado"))
+    parser.add_argument("modo", choices=("verificar", "local", "integrado-simulado", "sandbox-autorizado"))
     parser.add_argument("configuracao", type=Path, nargs="?")
+    parser.add_argument(
+        "--diagnostico-202",
+        action="store_true",
+        help="Isola diagnósticos sanitizados da contratação em arquivo temporário do sandbox.",
+    )
     args = parser.parse_args()
+    if args.diagnostico_202 and args.modo != "sandbox-autorizado":
+        parser.error("--diagnostico-202 exige sandbox-autorizado.")
     if (args.modo == "sandbox-autorizado") != (args.configuracao is not None):
         parser.error("Informe stripe.properties apenas com sandbox-autorizado, após aprovação.")
     os.umask(0o077)
     stripe = carregar_stripe(args.configuracao) if args.configuracao else {}
+    publicavel = stripe.pop(CHAVE_PUBLICAVEL, None)
+    if args.modo == "integrado-simulado":
+        publicavel = "pk_test_Sintetica"
     sinal = None
 
     def receber_sinal(numero, _frame):
@@ -428,6 +541,8 @@ def main():
                     shutil.copyfile(FRONTEND / arquivo, app / arquivo)
                 for diretorio in ("src", "public"):
                     shutil.copytree(FRONTEND / diretorio, app / diretorio)
+                if publicavel:
+                    configurar_publicavel(app / "src/index.html", publicavel)
                 (app / "scripts").mkdir()
                 shutil.copyfile(FRONTEND / "scripts/preview.mjs", app / "scripts/preview.mjs")
                 (app / "node_modules").symlink_to(
@@ -448,7 +563,7 @@ def main():
                     docker_env,
                 )
                 continuar()
-                servir(args.modo, stripe, execucao, runtime, local_env, continuar)
+                servir(args.modo, stripe, execucao, runtime, local_env, continuar, args.diagnostico_202)
         finally:
             ativo = execucao / "active"
             if ativo.is_dir():

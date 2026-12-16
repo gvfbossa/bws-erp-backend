@@ -20,8 +20,10 @@ import com.stripe.model.Customer;
 import com.stripe.model.StripeSearchResult;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.ApiResource.RequestMethod;
+import com.stripe.net.HttpClient;
 import com.stripe.net.HttpHeaders;
 import com.stripe.net.RequestOptions;
+import com.stripe.net.StripeRequest;
 import com.stripe.net.StripeResponse;
 import com.stripe.net.StripeResponseGetter;
 import com.stripe.param.InvoiceListParams;
@@ -38,11 +40,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 class ClienteStripeTest {
 
@@ -205,8 +209,89 @@ class ClienteStripeTest {
         assertThat(stripe.consultarSessao(criada.id(), null).clientSecret()).isNull();
         sessao.setLastResponse(resposta(corpo.replace("client_secret", "ausente")));
         assertThatThrownBy(() -> stripe.consultarSessao(criada.id(), null)).isInstanceOf(StripeIndisponivelException.class);
+        String valorOriginal = "\"cs_test_sintetica_secret_sintetico\"";
+        for (String invalido : List.of("null", "123", "\"\"", "\"   \"",
+                "\"sintetico\\r\\ncontrole\"", "\"sintetico\\u0085controle\"")) {
+            sessao.setLastResponse(resposta(corpo.replace(valorOriginal, invalido)));
+            assertThatThrownBy(() -> stripe.consultarSessao(criada.id(), "price_teste"))
+                    .isInstanceOf(StripeIndisponivelException.class);
+        }
         sessao.setLastResponse(resposta(corpo.replace("cs_test_sintetica", "cs_test_outra")));
         assertThatThrownBy(() -> stripe.consultarSessao(criada.id(), null)).isInstanceOf(StripeIndisponivelException.class);
+    }
+
+    @Test
+    void desserializaCheckoutElementsEndiveAbertoAntesDeInformarCartao() throws Exception {
+        UUID tentativa = UUID.randomUUID();
+        UUID empresa = UUID.randomUUID();
+        Instant expira = Instant.parse("2026-12-17T10:00:00Z");
+        String segredo = "opaco:sintético.+/=#";
+        String corpo = """
+                {"id":"cs_test_sintetica","object":"checkout.session","mode":"subscription","ui_mode":"elements",
+                 "status":"open","client_secret":"%s","url":null,"payment_status":"unpaid",
+                 "subscription":null,"invoice":null,"customer":"cus_teste","customer_details":null,"customer_email":null,
+                 "amount_total":990,"currency":"brl","livemode":false,"allowed_payment_method_types":["card"],
+                 "payment_method_types":["card"],"metadata":{"bwserp_attempt":"%s","bwserp_tenant":"%s"},
+                 "client_reference_id":"%s","expires_at":%d,"return_url":"https://erp.example.invalid/contratacao",
+                 "line_items":{"object":"list","has_more":false,"url":"/v1/checkout/sessions/cs_test_sintetica/line_items",
+                  "data":[{"id":"li_sintetico","object":"item","quantity":1,"amount_total":990,"currency":"brl",
+                   "price":{"id":"price_teste","object":"price","currency":"brl","unit_amount":990,
+                    "billing_scheme":"per_unit","recurring":{"interval":"month","interval_count":1,
+                     "usage_type":"licensed"}}}]}}
+                """.formatted(segredo, tentativa, empresa, tentativa, expira.getEpochSecond());
+        var corpoResposta = new AtomicReference<>(corpo);
+        var transporte = new HttpClient() {
+            @Override
+            public StripeResponse request(StripeRequest requisicao) {
+                assertThat(requisicao.url().getHost()).isEqualTo("stripe.example.invalid");
+                assertThat(requisicao.url().getPath()).startsWith("/v1/checkout/sessions");
+                assertThat(requisicao.headers().firstValue("Stripe-Version")).contains("2026-11-18.endive");
+                return resposta(corpoResposta.get());
+            }
+        };
+        String chave = "sk_test_sintetico";
+        var sdkReal = StripeClient.builder().setApiKey(chave).setApiBase("https://stripe.example.invalid")
+                .setHttpClient(transporte).build();
+        var sessaoSdk = sdkReal.v1().checkout().sessions().retrieve("cs_test_sintetica");
+        assertThat(sessaoSdk.getClientSecret()).isEqualTo(segredo);
+        assertThat(sessaoSdk.getUiMode()).isEqualTo("elements");
+        assertThat(sessaoSdk.getCustomer()).isEqualTo("cus_teste");
+        assertThat(sessaoSdk.getPaymentStatus()).isEqualTo("unpaid");
+        assertThat(sessaoSdk.getSubscription()).isNull();
+        assertThat(sessaoSdk.getInvoice()).isNull();
+        assertThat(sessaoSdk.getLineItems().getData()).singleElement()
+                .satisfies(item -> assertThat(item.getPrice().getId()).isEqualTo("price_teste"));
+
+        var mapper = JsonMapper.builder().build();
+        var adapter = new ClienteStripe(propriedades(chave), mapper, Optional.of(sdkReal), Clock.systemUTC());
+        var sessao = adapter.criarSessao(tentativa, empresa, "cus_teste", "price_teste", "chave-sintetica", expira,
+                ModoCheckout.ELEMENTS);
+        assertThat(sessao.clientSecret()).isEqualTo(segredo);
+        assertThat(sessao.assinatura()).isNull();
+        assertThat(sessao.estado()).isEqualTo("open");
+        assertThat(sessao.expiraEm()).isEqualTo(expira);
+        assertThat(adapter.consultarSessao(sessao.id(), "price_teste")).isEqualTo(sessao);
+
+        String segredoLongo = "x".repeat(1100);
+        corpoResposta.set(corpo.replace(segredo, segredoLongo));
+        assertThat(adapter.consultarSessao(sessao.id(), "price_teste").clientSecret()).isEqualTo(segredoLongo);
+
+        var respostaAlterada = (ObjectNode) mapper.readTree(corpo);
+        var item = (ObjectNode) respostaAlterada.at("/line_items/data/0");
+        item.putNull("quantity");
+        corpoResposta.set(respostaAlterada.toString());
+        assertThatThrownBy(() -> adapter.consultarSessao(sessao.id(), "price_teste"))
+                .isInstanceOf(StripeIndisponivelException.class);
+
+        item.put("quantity", 1);
+        item.put("price", "price_teste");
+        corpoResposta.set(respostaAlterada.toString());
+        assertThatThrownBy(() -> adapter.consultarSessao(sessao.id(), "price_teste"))
+                .isInstanceOf(StripeIndisponivelException.class);
+
+        corpoResposta.set(corpo.replace("\"price_teste\"", "\"price_alheio\""));
+        assertThatThrownBy(() -> adapter.consultarSessao(sessao.id(), "price_teste"))
+                .isInstanceOf(StripeIndisponivelException.class);
     }
 
     @Test

@@ -2,6 +2,9 @@ package br.com.bossawebsolutions.bwserp.application.support;
 
 import static br.com.bossawebsolutions.bwserp.application.dto.StripeDados.MOEDA;
 import static br.com.bossawebsolutions.bwserp.application.dto.StripeDados.PRECO_CENTAVOS;
+import static br.com.bossawebsolutions.bwserp.application.support.DiagnosticoCheckout.evento;
+import static br.com.bossawebsolutions.bwserp.application.support.DiagnosticoCheckout.falhaStripe;
+import static br.com.bossawebsolutions.bwserp.application.support.DiagnosticoCheckout.verificar;
 
 import br.com.bossawebsolutions.bwserp.application.dto.StripeDados;
 import br.com.bossawebsolutions.bwserp.application.exception.StripeIndisponivelException;
@@ -133,23 +136,30 @@ public class ClienteStripe {
     }
 
     public void verificarPreco(String preco) {
+        evento("stripe_operacao", "consultar_price");
         JsonNode objeto = chamar(() -> sdk.v1().prices().retrieve(preco));
-        exigir(mesmoAmbiente(objeto) && preco.equals(campo(objeto, "id")) && objeto.path("active").asBoolean(false));
+        exigir(verificar("price.ambiente", mesmoAmbiente(objeto))
+                && verificar("price.corresponde", preco.equals(campo(objeto, "id")))
+                && verificar("price.ativo", objeto.path("active").asBoolean(false)));
         validarPreco(objeto);
     }
 
     public String criarCliente(UUID empresa, String chave) {
+        evento("stripe_operacao", "criar_customer");
         var params = CustomerCreateParams.builder().putMetadata(TENANT, empresa.toString()).build();
         JsonNode objeto = chamar(() -> sdk.v1().customers().create(params, idempotencia(chave)));
         return validarCliente(objeto, empresa);
     }
 
     public String recuperarCliente(UUID empresa) {
+        evento("stripe_operacao", "recuperar_customer");
         var params = CustomerSearchParams.builder().setQuery("metadata['" + TENANT + "']:'" + empresa + "'")
                 .setLimit(2L).build();
         JsonNode busca = chamar(() -> sdk.v1().customers().search(params));
         JsonNode clientes = busca.path("data");
-        exigir(clientes.isArray() && clientes.size() <= 1 && !busca.path("has_more").asBoolean(false));
+        exigir(verificar("customer.busca_array", clientes.isArray())
+                && verificar("customer.busca_sem_duplicatas", clientes.size() <= 1)
+                && verificar("customer.busca_sem_mais_paginas", !busca.path("has_more").asBoolean(false)));
         return clientes.isEmpty() ? null : validarCliente(clientes.get(0), empresa);
     }
 
@@ -171,36 +181,44 @@ public class ClienteStripe {
                 .addLineItem(SessionCreateParams.LineItem.builder().setPrice(preco).setQuantity(1L).build())
                 .addExpand("line_items");
         if (modo == ModoCheckout.ELEMENTS) {
-            exigir(elementsHabilitado());
+            exigir(verificar("sessao.elements_habilitado", elementsHabilitado()));
             params.setUiMode(SessionCreateParams.UiMode.ELEMENTS).setReturnUrl(propriedades.urlElements());
         } else {
             params.setUiMode(SessionCreateParams.UiMode.HOSTED_PAGE)
                     .setSuccessUrl(propriedades.urlSucesso()).setCancelUrl(propriedades.urlCancelamento());
         }
+        evento("stripe_operacao", "criar_sessao");
         return sessao(chamar(() -> sdk.v1().checkout().sessions().create(params.build(), idempotencia(chave))), preco);
     }
 
     public StripeDados.Sessao consultarSessao(String id, String preco) {
+        evento("stripe_operacao", "consultar_sessao");
         var params = SessionRetrieveParams.builder().addExpand("line_items").build();
         JsonNode objeto = chamar(() -> sdk.v1().checkout().sessions().retrieve(id, params));
-        exigir(id.equals(campo(objeto, "id")));
+        exigir(verificar("sessao.id_corresponde", id.equals(campo(objeto, "id"))));
         return sessao(objeto, preco);
     }
 
     public StripeDados.Sessao recuperarSessao(String cliente, UUID tentativa, String preco) {
+        evento("stripe_operacao", "recuperar_sessao");
         var params = SessionListParams.builder().setCustomer(cliente).setLimit(100L).build();
         String encontrada = null;
         try {
             for (var objeto : sdk.v1().checkout().sessions().list(params).autoPagingIterable()) {
-                if (tentativa.toString().equals(objeto.getMetadata().get(TENTATIVA))) {
-                    exigir(encontrada == null);
+                if (verificar("sessao.recuperacao_tentativa_corresponde",
+                        tentativa.toString().equals(objeto.getMetadata().get(TENTATIVA)))) {
+                    exigir(verificar("sessao.recuperacao_sem_duplicatas", encontrada == null));
                     encontrada = objeto.getId();
                 }
             }
         } catch (StripeException e) {
+            falhaStripe("stripe_paginacao", e);
             throw new StripeIndisponivelException();
         } catch (RuntimeException e) {
             // A paginação também pode encapsular a falha do SDK.
+            if (DiagnosticoCheckout.ativo()) {
+                falhaStripe("stripe_paginacao", e.getCause() instanceof StripeException causa ? causa : e);
+            }
             throw new StripeIndisponivelException();
         }
         return encontrada == null ? null : consultarSessao(encontrada, preco);
@@ -372,9 +390,10 @@ public class ClienteStripe {
     }
 
     private StripeDados.Sessao sessao(JsonNode objeto, String preco) {
-        exigir(mesmoAmbiente(objeto));
+        DiagnosticoCheckout.linhas("stripe_resposta_adapter", objeto.path("line_items"));
+        exigir(verificar("sessao.ambiente", mesmoAmbiente(objeto)));
         UUID tentativa = uuid(objeto.path("metadata"), TENTATIVA);
-        if (tentativa == null) {
+        if (!verificar("sessao.tentativa_presente", tentativa != null)) {
             return null;
         }
         UUID empresa = uuid(objeto.path("metadata"), TENANT);
@@ -383,28 +402,41 @@ public class ClienteStripe {
         String id = campo(objeto, "id");
         String assinatura = campo(objeto, "subscription");
         Instant expira = instante(objeto, "expires_at");
-        exigir(empresa != null && idValido(id, live() ? "cs_live_" : "cs_test_") && idValido(cliente, "cus_")
-                && "subscription".equals(campo(objeto, "mode")) && tentativa.toString().equals(campo(objeto, "client_reference_id"))
-                && MOEDA.equals(campo(objeto, "currency")) && expira != null && tipo != null
-                && (assinatura == null || idValido(assinatura, "sub_")));
+        exigir(verificar("sessao.tenant_presente", empresa != null)
+                && verificar("sessao.id_formato", idValido(id, live() ? "cs_live_" : "cs_test_"))
+                && verificar("sessao.customer_formato", idValido(cliente, "cus_"))
+                && verificar("sessao.modo_assinatura", "subscription".equals(campo(objeto, "mode")))
+                && verificar("sessao.tentativa_referencia_corresponde",
+                        tentativa.toString().equals(campo(objeto, "client_reference_id")))
+                && verificar("sessao.moeda", MOEDA.equals(campo(objeto, "currency")))
+                && verificar("sessao.expiracao_valida", expira != null)
+                && verificar("sessao.status_presente", tipo != null)
+                && verificar("sessao.assinatura_formato", assinatura == null || idValido(assinatura, "sub_")));
         JsonNode linha = linhaUnica(objeto.path("line_items"));
         JsonNode precoStripe = linha.path("price");
-        exigir(preco == null || preco.equals(campo(precoStripe, "id")));
+        exigir(verificar("sessao.price_corresponde", preco == null || preco.equals(campo(precoStripe, "id"))));
         validarPreco(precoStripe);
-        exigir(linha.path("quantity").asLong(-1) == 1);
+        exigir(verificar("sessao.quantidade_unitaria", linha.path("quantity").asLong(-1) == 1));
         String modoRemoto = objeto.hasNonNull("ui_mode") ? campo(objeto, "ui_mode") : "hosted_page";
-        exigir(modoRemoto != null);
+        exigir(verificar("sessao.ui_mode_textual", modoRemoto != null));
         var modo = switch (modoRemoto) {
             case "hosted_page" -> ModoCheckout.HOSPEDADO;
             case "elements" -> ModoCheckout.ELEMENTS;
-            default -> throw new StripeIndisponivelException();
+            default -> {
+                verificar("sessao.ui_mode_suportado", false);
+                throw new StripeIndisponivelException();
+            }
         };
+        verificar("sessao.ui_mode_suportado", true);
         String url = null;
         String clientSecret = null;
         if ("open".equals(tipo)) {
             if (modo == ModoCheckout.ELEMENTS) {
                 clientSecret = campo(objeto, "client_secret");
-                exigir(clientSecret != null && clientSecret.matches("[A-Za-z0-9_-]{1,1024}"));
+                // Stripe.js recebe o segredo opaco sem transformação.
+                exigir(verificar("sessao.client_secret_formato",
+                        clientSecret != null && !clientSecret.isBlank()
+                                && clientSecret.codePoints().noneMatch(Character::isISOControl)));
             } else {
                 url = urlHospedada(campo(objeto, "url"), "checkout.stripe.com");
             }
@@ -415,22 +447,29 @@ public class ClienteStripe {
 
     private String validarCliente(JsonNode cliente, UUID empresa) {
         String id = campo(cliente, "id");
-        exigir(mesmoAmbiente(cliente) && idValido(id, "cus_")
-                && empresa.equals(uuid(cliente.path("metadata"), TENANT)) && !cliente.path("deleted").asBoolean(false));
+        exigir(verificar("customer.ambiente", mesmoAmbiente(cliente))
+                && verificar("customer.id_formato", idValido(id, "cus_"))
+                && verificar("customer.tenant_corresponde", empresa.equals(uuid(cliente.path("metadata"), TENANT)))
+                && verificar("customer.nao_excluido", !cliente.path("deleted").asBoolean(false)));
         return id;
     }
 
     private void validarPreco(JsonNode preco) {
         JsonNode recorrencia = preco.path("recurring");
-        exigir(MOEDA.equals(campo(preco, "currency")) && preco.path("unit_amount").asLong(-1) == PRECO_CENTAVOS
-                && "month".equals(campo(recorrencia, "interval")) && recorrencia.path("interval_count").asLong(-1) == 1
-                && "licensed".equals(campo(recorrencia, "usage_type")) && "per_unit".equals(campo(preco, "billing_scheme"))
-                && !preco.hasNonNull("transform_quantity"));
+        exigir(verificar("price.moeda", MOEDA.equals(campo(preco, "currency")))
+                && verificar("price.valor_unitario", preco.path("unit_amount").asLong(-1) == PRECO_CENTAVOS)
+                && verificar("price.intervalo_mensal", "month".equals(campo(recorrencia, "interval")))
+                && verificar("price.intervalo_unitario", recorrencia.path("interval_count").asLong(-1) == 1)
+                && verificar("price.uso_licenciado", "licensed".equals(campo(recorrencia, "usage_type")))
+                && verificar("price.cobranca_unitaria", "per_unit".equals(campo(preco, "billing_scheme")))
+                && verificar("price.sem_transformacao", !preco.hasNonNull("transform_quantity")));
     }
 
     private static JsonNode linhaUnica(JsonNode linhas) {
         var dados = linhas.path("data");
-        exigir(dados.isArray() && dados.size() == 1 && !linhas.path("has_more").asBoolean(true));
+        exigir(verificar("linhas.array", dados.isArray())
+                && verificar("linhas.item_unico", dados.size() == 1)
+                && verificar("linhas.sem_mais_paginas", !linhas.path("has_more").asBoolean(true)));
         return dados.get(0);
     }
 
@@ -453,10 +492,14 @@ public class ClienteStripe {
         if (texto == null) {
             return null;
         }
-        exigir(texto.length() == 36);
+        exigir(verificar(nome + ".uuid_tamanho", texto.length() == 36));
         try {
-            return UUID.fromString(texto);
+            UUID valor = UUID.fromString(texto);
+            verificar(nome + ".uuid_sintaxe", true);
+            return valor;
         } catch (IllegalArgumentException e) {
+            verificar(nome + ".uuid_sintaxe", false);
+            evento("stripe_metadados", "uuid_invalido");
             throw new StripeIndisponivelException();
         }
     }
@@ -488,6 +531,7 @@ public class ClienteStripe {
         try {
             return json.readTree(chamada.executar().getLastResponse().body());
         } catch (StripeException | JacksonException e) {
+            falhaStripe("stripe_leitura", e);
             throw new StripeIndisponivelException();
         }
     }

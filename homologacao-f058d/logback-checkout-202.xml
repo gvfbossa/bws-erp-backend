@@ -1,0 +1,18 @@
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+
+    <appender name="CHECKOUT_202" class="ch.qos.logback.core.FileAppender">
+        <file>${BWSERP_F058D_DIAGNOSTICO_ARQUIVO}</file>
+        <encoder>
+            <pattern>%msg%nopex%n</pattern>
+        </encoder>
+    </appender>
+
+    <logger name="bwserp.homologacao.checkout202" level="DEBUG" additivity="false">
+        <appender-ref ref="CHECKOUT_202"/>
+    </logger>
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+</configuration>

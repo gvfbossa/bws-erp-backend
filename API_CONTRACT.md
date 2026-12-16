@@ -420,9 +420,15 @@ logout e refresh.
 | `APROVADA` | `CONCLUIR_ACESSO`. A confirmação de cobertura depende do ERP. A conclusão da Checkout Session vincula a assinatura e ainda pode deixar a cobertura pendente. |
 | `INDISPONIVEL` | Lista de ações vazia. A modalidade, o ambiente ou a configuração impedem a operação naquele momento. |
 
-Os `202` anunciam `Retry-After: 2`. O frontend deve limitar cada ciclo de
-consulta a 60 segundos, com intervalo de pelo menos 2 segundos, e permitir
-retomada explícita. Após perda da resposta da troca, tente obter a sessão
+Os `202` anunciam `Retry-After: 2`. A preparação dos campos de pagamento
+tem uma janela de consulta de até 60 segundos. A confirmação da cobertura
+tem uma janela de até 150 segundos, limitada pela expiração da credencial
+restrita, para acomodar os ciclos de reconciliação. As consultas são
+sequenciais e espaçadas em pelo menos 2 segundos. A consulta manual
+permanece disponível como recuperação. A consulta de cobertura não confirma
+o pagamento novamente. Um `202` explícito na troca mantém a consulta de
+estado, com nova troca somente quando o ERP autorizar. Após perda da
+resposta da troca, tente obter a sessão
 pelos cookies normais com `GET /auth/csrf` e `POST /auth/refresh`.
 Confira `/auth/me` antes de navegar. Se faltarem cookies válidos, peça as
 credenciais novamente. Para conta já elegível, use o login normal.
