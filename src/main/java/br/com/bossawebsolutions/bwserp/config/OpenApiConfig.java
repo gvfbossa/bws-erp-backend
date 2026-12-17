@@ -3,6 +3,7 @@ package br.com.bossawebsolutions.bwserp.config;
 import br.com.bossawebsolutions.bwserp.web.controller.AssinaturaController;
 import br.com.bossawebsolutions.bwserp.web.controller.ContratacaoController;
 import br.com.bossawebsolutions.bwserp.web.controller.ContaPublicaController;
+import br.com.bossawebsolutions.bwserp.web.controller.DocumentosJuridicosController;
 import br.com.bossawebsolutions.bwserp.web.controller.StripeWebhookController;
 import io.swagger.v3.oas.annotations.OpenAPIDefinition;
 import io.swagger.v3.oas.annotations.enums.SecuritySchemeIn;
@@ -94,6 +95,9 @@ public class OpenApiConfig {
             op.setDescription(op.getDescription() + " Omitir Authorization e cookies.");
             op.getResponses().addApiResponse("429", respostaErro("Limite de solicitações por origem excedido."));
         }
+        if (path.equals(DocumentosJuridicosController.DOCUMENTOS) || path.equals(DocumentosJuridicosController.DOCUMENTO)) {
+            op.setSecurity(List.of());
+        }
         if (AssinaturaController.ACESSO.equals(path)) {
             op.setSecurity(List.of());
             op.getResponses().addApiResponse("429", respostaErro("Limite de tentativas de login excedido."));
@@ -126,7 +130,7 @@ public class OpenApiConfig {
         }
         if (path.equals(ContaPublicaController.CADASTRO)) {
             op.getResponses().addApiResponse("409", respostaErro(
-                    "Email ou documento já cadastrado globalmente (EMAIL_DUPLICADO ou DOCUMENTO_DUPLICADO)."));
+                    "Cadastro duplicado ou manifestações jurídicas ausentes, divergentes ou indisponíveis."));
         }
         if (path.equals(ContaPublicaController.REDEFINICAO)) {
             op.getResponses().addApiResponse("400",

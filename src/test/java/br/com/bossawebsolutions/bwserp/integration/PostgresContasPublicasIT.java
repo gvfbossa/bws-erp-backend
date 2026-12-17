@@ -36,7 +36,6 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -50,15 +49,17 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
-@SpringBootTest
+@SpringBootTest(properties = "bwserp.juridico.documentos-sinteticos=true")
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @Import(PostgresSessionIT.Tempo.class)
 @MockitoBean(types = EmailRecuperacao.class)
+@Sql("/documentos-juridicos-sinteticos.sql")
 class PostgresContasPublicasIT extends PostgresIntegrationTestSupport {
 
     private static final String SENHA = "Senha1!inicial";
@@ -104,17 +105,6 @@ class PostgresContasPublicasIT extends PostgresIntegrationTestSupport {
         }).when(email).enviar(anyString(), anyString());
     }
 
-    @AfterEach
-    void limparFixtures() {
-        tx.executeWithoutResult(status -> {
-            for (String tabela : List.of("recuperacao_senha", "refresh_token", "sessao", "usuario", "assinatura")) {
-                jdbc.update("delete from " + tabela + " where empresa_id in (select id from empresa where nome like ?)",
-                        prefixo + "%");
-            }
-            jdbc.update("delete from empresa where nome like ?", prefixo + "%");
-        });
-    }
-
     @Test
     void cadastroPfCriaTenantPendenteComEnderecoEAdminQuePodeRecuperarSenha() throws Exception {
         String endereco = endereco();
@@ -156,7 +146,7 @@ class PostgresContasPublicasIT extends PostgresIntegrationTestSupport {
     @Test
     void cadastroPjArmazenaRazaoSocialCnpjEEnderecoCadastralCompleto() throws Exception {
         String endereco = endereco();
-        var resposta = enviar(CADASTRO, dadosCadastro(endereco, "01234567890", "12.abc.345/01de-35"));
+        var resposta = enviar(CADASTRO, dadosCadastro(endereco, "10006040128", "12.abc.345/01de-35"));
         assertThat(resposta.getStatus()).isEqualTo(201);
         assertThat(resposta.getContentAsString()).isEmpty();
         var usuario = usuarios.findByEmail(endereco).orElseThrow();
@@ -177,14 +167,16 @@ class PostgresContasPublicasIT extends PostgresIntegrationTestSupport {
     }
 
     @ParameterizedTest
-    @CsvSource({"email, EMAIL_DUPLICADO", "cpf, DOCUMENTO_DUPLICADO", "cnpj, DOCUMENTO_DUPLICADO"})
-    void cadastrosConcorrentesMantemUnicidadeERollbackDoTenantPerdedor(String chave, String codigo) throws Exception {
+    @CsvSource({"email, EMAIL_DUPLICADO, 10006040209, 10006040390",
+            "cpf, DOCUMENTO_DUPLICADO, 10006040470, 100.060.404-70",
+            "cnpj, DOCUMENTO_DUPLICADO, 10006040551, 10006040632"})
+    void cadastrosConcorrentesMantemUnicidadeERollbackDoTenantPerdedor(String chave, String codigo,
+            String cpf, String outroCpf) throws Exception {
         String endereco = endereco();
         String outroEmail = chave.equals("email") ? endereco.toUpperCase(Locale.ROOT) : endereco();
-        String outroCpf = chave.equals("cpf") ? "012.345.678-90" : "109.876.543-57";
-        String cnpj = chave.equals("cnpj") ? "12ABC34501DE35" : null;
-        String outroCnpj = chave.equals("cnpj") ? "12.abc.345/01de-35" : null;
-        var primeira = dadosCadastro(endereco, "01234567890", cnpj);
+        String cnpj = chave.equals("cnpj") ? "12ABC34501DF16" : null;
+        String outroCnpj = chave.equals("cnpj") ? "12.abc.345/01df-16" : null;
+        var primeira = dadosCadastro(endereco, cpf, cnpj);
         var segunda = dadosCadastro(outroEmail, outroCpf, outroCnpj);
         var respostas = concorrer(() -> jdbc.execute("lock table empresa in share mode"),
                 () -> enviar(CADASTRO, primeira), () -> enviar(CADASTRO, segunda));
@@ -309,7 +301,7 @@ class PostgresContasPublicasIT extends PostgresIntegrationTestSupport {
         var endereco = new Endereco("01000-000", "Rua Sintética", "S/N", pj ? "Sala sintética" : null, "Bairro Sintético",
                 "Cidade Sintética", "sp");
         return new Cadastro(prefixo + " Responsável sintético", cpf, email, "+55 (11) 90000-0000", SENHA,
-                pj, pj ? prefixo + " Pessoa jurídica sintética" : null, cnpj, endereco);
+                pj, pj ? prefixo + " Pessoa jurídica sintética" : null, cnpj, endereco, DocumentosJuridicosFixture.manifestacoes());
     }
 
     private int contarEmpresas() {

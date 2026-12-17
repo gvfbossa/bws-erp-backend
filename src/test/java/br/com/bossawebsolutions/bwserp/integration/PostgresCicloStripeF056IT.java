@@ -17,9 +17,11 @@ import br.com.bossawebsolutions.bwserp.config.CobrancaStripeJob;
 import br.com.bossawebsolutions.bwserp.domain.entity.Assinatura;
 import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
 import br.com.bossawebsolutions.bwserp.domain.entity.EnderecoCadastral;
+import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
 import br.com.bossawebsolutions.bwserp.domain.repository.AssinaturaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.EmpresaRepository;
+import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import com.stripe.StripeClient;
 import java.time.Clock;
 import java.time.Duration;
@@ -34,15 +36,17 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
-@SpringBootTest(properties = {"bwserp.stripe.habilitado=false", "spring.main.log-startup-info=false"})
+@SpringBootTest(properties = {"bwserp.juridico.documentos-sinteticos=true", "bwserp.stripe.habilitado=false", "spring.main.log-startup-info=false"})
 @ContextConfiguration(initializers = StripeF056Runner.Contexto.class)
 @MockitoBean(types = ClienteStripe.class)
+@Sql("/documentos-juridicos-sinteticos.sql")
 class PostgresCicloStripeF056IT {
 
     private static final String PRECO = "price_f056";
@@ -68,7 +72,7 @@ class PostgresCicloStripeF056IT {
     PostgresCicloStripeF056IT(Clock seguranca, @Qualifier("relogioVigencia") Clock vigencia, CheckoutService checkout,
             PlataformaService plataforma, WebhookStripeService webhook, CicloStripeService ciclo, ClienteStripe stripe,
             Optional<StripeClient> sdk, JdbcTemplate jdbc, EmpresaRepository empresas, AssinaturaRepository assinaturas,
-            TransactionTemplate tx) {
+            UsuarioRepository usuarios, TransactionTemplate tx) {
         assertThat(sdk).isEmpty();
         this.seguranca = seguranca;
         this.runner = new StripeF056Runner(seguranca, (RelogioVigenciaTeste) vigencia,
@@ -82,7 +86,9 @@ class PostgresCicloStripeF056IT {
             var empresa = empresas.save(Empresa.aguardandoAtivacao("Empresa de teste 05.6", null, null,
                     new EnderecoCadastral("01000000", "Rua sintética", "1", null, "Bairro", "Cidade", "SP")));
             assinaturas.save(Assinatura.pendente(empresa));
-            return new Operador(UUID.randomUUID(), empresa.getId(), Perfil.ADMIN);
+            var usuario = usuarios.save(new Usuario(empresa.getId(), "Admin sintético",
+                    UUID.randomUUID() + "@example.invalid", "hash-sintetico", Perfil.ADMIN, null));
+            return new Operador(usuario.getId(), empresa.getId(), usuario.getPerfil());
         });
     }
 
@@ -106,7 +112,7 @@ class PostgresCicloStripeF056IT {
                     return new StripeDados.Sessao("cs_test_f056", tentativa.get(), admin.empresaId(), CLIENTE,
                             SUBSCRICAO, PRECO, "complete", null, expira.get());
                 });
-        assertThat(checkout.contratar(admin)).isNull();
+        assertThat(checkout.contratar(admin, DocumentosJuridicosFixture.contratacao())).isNull();
         assertThat(tentativa.get()).isNotNull();
         var inicioCheckout = jdbc.queryForObject("select iniciada_em from tentativa_checkout where id = ?",
                 OffsetDateTime.class, tentativa.get()).toInstant();

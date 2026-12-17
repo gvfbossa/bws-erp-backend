@@ -297,3 +297,7 @@ chave primária por modo e ID de evento. O registro conserva somente o tipo,
 referência externa do objeto, momentos operacionais, número de tentativas e
 reserva. Corpo do evento, URLs hospedadas, dados de cartão e credenciais
 ficam fora do armazenamento.
+
+## Fase 06 — Bloco 06.4B — V11 jurídica
+
+`documento_juridico` tem versões imutáveis por tipo, com estado, texto UTF-8, SHA-256 verificado no banco e vigência UTC. A V11 cria as estruturas sem carga de conteúdo. Uma publicação acrescenta nova linha versionada. `manifestacao_juridica` registra autoria da empresa, aceite contratual ou ciência, referência composta à versão e, na contratação, tentativa e oferta aplicáveis. Chaves compostas garantem a pertença do usuário, da assinatura e da tentativa. A unicidade por empresa, tentativa e tipo, inclusive para tentativa nula no cadastro, evita duplicação. Ambas as tabelas têm proteção contra alteração e exclusão por linha.

@@ -36,6 +36,7 @@ public class ContaPublicaController {
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Cadastrar contratante PF ou PJ e primeiro administrador",
             description = "Responsável e endereço são obrigatórios para PF e PJ. Informe razão social e CNPJ para PJ. "
+                    + "Confirme os Termos, as Condições e a ciência da Política em manifestacoes. "
                     + "O tenant fica inativo aguardando ativação. A resposta não cria sessão.")
     @ApiResponse(responseCode = "201", description = "Empresa e administrador criados, sem corpo.")
     public void cadastrar(@Valid @RequestBody ContaPublicaDto.Cadastro dados, HttpServletRequest request) {

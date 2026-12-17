@@ -20,6 +20,7 @@ import br.com.bossawebsolutions.bwserp.domain.repository.AssinaturaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.EmpresaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -36,7 +37,14 @@ class CadastroEmpresaServiceTest {
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(4);
     private final AssinaturaRepository assinaturas = mock(AssinaturaRepository.class);
 
-    private final CadastroEmpresaService cadastro = new CadastroEmpresaService(empresas, usuarios, encoder, assinaturas);
+    private final CadastroEmpresaService cadastro = new CadastroEmpresaService(empresas, usuarios, encoder, assinaturas,
+            mock(DocumentosJuridicosService.class));
+
+    @BeforeEach
+    void prepararPersistencia() {
+        when(assinaturas.save(any(Assinatura.class))).thenAnswer(invocacao -> invocacao.getArgument(0));
+        when(usuarios.saveAndFlush(any(Usuario.class))).thenAnswer(invocacao -> invocacao.getArgument(0));
+    }
 
     @Test
     void cadastraPfComNomeDoResponsavelEAdminVinculadoAoTenantPendente() {
@@ -132,10 +140,10 @@ class CadastroEmpresaServiceTest {
                         "CNPJ_INVALIDO"),
                 Arguments.of(dados(SENHA, false, null, null, endereco("ZZ")), "UF_INVALIDA"),
                 Arguments.of(new Cadastro("Pessoa Responsável Sintética", "012.345.678-90", EMAIL,
-                        "+44 (11) 90000-0000", SENHA, false, null, null, endereco("SP")), "TELEFONE_INVALIDO"),
+                        "+44 (11) 90000-0000", SENHA, false, null, null, endereco("SP"), null), "TELEFONE_INVALIDO"),
                 Arguments.of(new Cadastro("Pessoa Responsável Sintética", "012.345.678-90", EMAIL,
                         "11900000000", SENHA, false, null, null,
-                        new Endereco("0100-000", "Rua Sintética", "S/N", null, "Centro", "Cidade Sintética", "SP")),
+                        new Endereco("0100-000", "Rua Sintética", "S/N", null, "Centro", "Cidade Sintética", "SP"), null),
                         "CEP_INVALIDO"));
     }
 
@@ -145,7 +153,7 @@ class CadastroEmpresaServiceTest {
 
     private static Cadastro dados(String senha, Boolean pj, String razaoSocial, String cnpj, Endereco endereco) {
         return new Cadastro("Pessoa Responsável Sintética", "012.345.678-90", "SINTETICO@example.invalid",
-                "+55 (11) 90000-0000", senha, pj, razaoSocial, cnpj, endereco);
+                "+55 (11) 90000-0000", senha, pj, razaoSocial, cnpj, endereco, null);
     }
 
     private static Endereco endereco(String uf) {

@@ -7,6 +7,7 @@ import br.com.bossawebsolutions.bwserp.application.service.AuthService;
 import br.com.bossawebsolutions.bwserp.web.controller.AssinaturaController;
 import br.com.bossawebsolutions.bwserp.web.controller.CobrancaController;
 import br.com.bossawebsolutions.bwserp.web.controller.ContratacaoController;
+import br.com.bossawebsolutions.bwserp.web.controller.DocumentosJuridicosController;
 import br.com.bossawebsolutions.bwserp.web.controller.StripeWebhookController;
 import br.com.bossawebsolutions.bwserp.web.controller.ContaPublicaController;
 import br.com.bossawebsolutions.bwserp.web.exception.ErrosSeguranca;
@@ -141,11 +142,13 @@ public class SegurancaConfig {
                                 ContratacaoController.ACESSO, ContratacaoController.CHECKOUT, ContratacaoController.SESSAO,
                                 AssinaturaController.ACESSO, StripeWebhookController.ROTA).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/csrf", "/actuator/health",
-                                ContratacaoController.ROTA).permitAll()
+                                ContratacaoController.ROTA, DocumentosJuridicosController.DOCUMENTOS,
+                                DocumentosJuridicosController.DOCUMENTO).permitAll()
                         .requestMatchers("/api/v1/plataforma/**").hasRole("SUPER_ADMIN")
                         .requestMatchers(HttpMethod.POST, CobrancaController.CHECKOUT, CobrancaController.PORTAL)
                                 .hasAnyRole("ADMIN", "COBRANCA")
-                        .requestMatchers(HttpMethod.GET, AssinaturaController.ROTA).hasAnyRole("ADMIN", "COBRANCA")
+                        .requestMatchers(HttpMethod.GET, AssinaturaController.ROTA, DocumentosJuridicosController.ACEITES,
+                                DocumentosJuridicosController.COPIA).hasAnyRole("ADMIN", "COBRANCA")
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/me").hasAnyRole("ADMIN", "VENDEDOR", "SUPER_ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/produtos", "/api/v1/estoque/entradas",
                                 "/api/v1/estoque/ajustes", "/api/v1/vendas/*/cancelamento",

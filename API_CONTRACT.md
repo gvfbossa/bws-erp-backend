@@ -350,6 +350,8 @@ pública, que preserva o `202` genérico.
 
 ## Fase 05 — Bloco 05.2 — Stripe
 
+O corpo do Checkout hospedado passa a seguir o Bloco 06.4B para novas tentativas e retomadas sem prova.
+
 | Rota relativa a `/api/v1` | Contrato |
 | --- | --- |
 | `POST /assinatura/checkout` | ADMIN do próprio tenant, com sessão completa ou Bearer de cobrança. Sem parâmetros de contratação. `200` com `url` e `expiraEm` quando a sessão hospedada pode ser usada. `202` vazio enquanto a tentativa está em resolução, inclusive após o encerramento do Checkout anterior. Repetir a rota para recuperar a sessão ou contratar quando permitido. `409 CHECKOUT_INCOMPATIVEL` para condição incompatível com contratação. |
@@ -379,6 +381,8 @@ O backend mantém o limite técnico de 72 bytes UTF-8 antes de aplicar BCrypt.
 O login continua aceitando as senhas existentes dentro dos limites técnicos.
 
 ## Fase 05 — Bloco 08B — Contratação integrada
+
+O cadastro e o corpo do Checkout Elements passam a seguir o Bloco 06.4B.
 
 O cadastro PF/PJ continua em `POST /auth/cadastro` com `201` vazio. Na mesma
 jornada, use as credenciais já informadas para pedir acesso à contratação.
@@ -454,3 +458,18 @@ durante a recuperação. Mantenha `clientSecret`, senhas, dados do cartão e
 tokens fora de URLs do ERP, logs, telemetria e armazenamento legível pelo
 JavaScript. A compatibilidade efetiva de Elements com recorrência, 3DS,
 recusas e controles pré-captura aguarda homologação externa.
+
+## Fase 06 — Bloco 06.4B — Documentos jurídicos e manifestações
+
+| Rota relativa a `/api/v1` | Contrato |
+| --- | --- |
+| `GET /documentos-juridicos` | Público. `200 {documentos, oferta}`. A lista tem até um documento vigente por tipo. A oferta tem `{valorCentavos:990, moeda:"BRL", periodicidade:"MENSAL"}`. Uma lista incompleta indica que a jornada de aceite ainda está indisponível. |
+| `GET /documentos-juridicos/{id}` | Público. `200 {versao, conteudo}` para uma versão publicada e com vigência iniciada, inclusive histórica. `404` para rascunho, versão futura ou catálogo de outro ambiente. Conteúdo Markdown em UTF-8. |
+| `GET /assinatura/aceites?page=0&size=20` | Bearer ADMIN ou Bearer restrito de cobrança da própria empresa. Página de manifestações, com ID, empresa, usuário, tipo, instante UTC, referência opcional de tentativa, versão e oferta quando aplicável. Ordenação por momento decrescente e ID crescente. |
+| `GET /assinatura/aceites/{id}` | Mesma autorização. `200 {manifestacao, conteudo}` para a versão exata registrada. `404` se o ID não existir na própria empresa. Ambas as rotas privadas usam `Cache-Control: no-store`. |
+| `POST /auth/cadastro` | PF e PJ acrescentam `manifestacoes` ao JSON existente. A criação do tenant, administrador, assinatura pendente e manifestações é atômica. Mantém `201` sem corpo. |
+| `POST /assinatura/checkout` e `POST /assinatura/contratacao/checkout` | Os controles de Bearer ou cookie/antiforgery/fluxo existentes continuam aplicáveis. Para iniciar nova tentativa ou retomar uma tentativa anterior sem prova, enviar `{manifestacoes, oferta}`. Em retomada com prova, enviar POST sem corpo para reutilizá-la ou reenviar os dados exatos registrados para a tentativa. Mantêm as respostas `200`/`202`. A tentativa nova, inclusive recontratação, nunca usa automaticamente o aceite de cadastro ou de outra tentativa. |
+
+`manifestacoes` contém `aceiteTermos`, `aceiteCondicoes` e `cienciaPrivacidade`. Cada campo recebe `{documentoId, versao, hashSha256, confirmado:true}`. A referência vem de `documentos[].versao`, que contém `{id,tipo,versao,estado,hashSha256,vigenciaEm}`. Usar `id` como `documentoId`. Obter ciência da Política como manifestação separada. Ela não constitui consentimento para outras finalidades. O servidor define empresa, ator, instante e oferta persistida. Para nova tentativa, o backend compara versão e hash com o catálogo vigente e a oferta com os valores do servidor. Se a versão mudar após uma tentativa gravada, seu conteúdo histórico continua disponível pela prova.
+
+`409 MANIFESTACOES_OBRIGATORIAS` indica ausência, recusa ou tentativa sem prova cujo POST não contém as confirmações. `409 DOCUMENTO_DIVERGENTE` indica ID, versão ou hash incompatível. `409 OFERTA_DIVERGENTE` indica condições diferentes da oferta esperada. `409 DOCUMENTOS_INDISPONIVEIS` indica catálogo incompleto ou inelegível. Erros de formato retornam `400`. A V11 não cria documentos aprovados nem aceita minutas automaticamente. O parâmetro `BWSERP_JURIDICO_DOCUMENTOS_SINTETICOS=true` usa somente versões `SINTETICO`, em ambiente controlado e incompatível com Stripe em modo produção. O catálogo padrão usa somente `APROVADO`. O Portal e a reconciliação de cobranças existentes mantêm seus contratos.

@@ -70,6 +70,8 @@ bwserp:
     remetente: ${BWSERP_SMTP_REMETENTE:}
   recuperacao:
     url-publica: ${BWSERP_RECUPERACAO_URL_PUBLICA:}
+  juridico:
+    documentos-sinteticos: ${BWSERP_JURIDICO_DOCUMENTOS_SINTETICOS:false}
   stripe:
     habilitado: ${BWSERP_STRIPE_HABILITADO:false}
     ambiente: ${BWSERP_STRIPE_AMBIENTE:teste}

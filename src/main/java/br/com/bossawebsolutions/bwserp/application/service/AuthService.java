@@ -4,6 +4,7 @@ import br.com.bossawebsolutions.bwserp.application.dto.ContratacaoDto;
 import br.com.bossawebsolutions.bwserp.application.dto.SessaoEmitida;
 import br.com.bossawebsolutions.bwserp.application.dto.UsuariosDto;
 import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoException;
+import br.com.bossawebsolutions.bwserp.application.security.Operador;
 import br.com.bossawebsolutions.bwserp.application.mapper.UsuarioMapper;
 import br.com.bossawebsolutions.bwserp.domain.entity.Assinatura;
 import br.com.bossawebsolutions.bwserp.domain.entity.RefreshToken;
@@ -110,8 +111,15 @@ public class AuthService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    Assinatura assinaturaDaContratacao(String token, UUID fluxo) {
-        return bloquearContratacao(token, fluxo).assinatura();
+    ContextoContratacao contextoDaContratacao(String token, UUID fluxo) {
+        return bloquearContratacao(token, fluxo);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    void bloquearAdminCobranca(Operador operador) {
+        repo.bloquearIdentidade(operador.id())
+                .filter(u -> u.isAtivo() && u.getPerfil() == Perfil.ADMIN && u.getEmpresaId().equals(operador.empresaId()))
+                .orElseThrow(AuthService::naoAutenticado);
     }
 
     @Transactional
@@ -327,6 +335,9 @@ public class AuthService {
         return new AutenticacaoException("CREDENCIAIS_INVALIDAS", "Credenciais inválidas.");
     }
 
-    private record ContextoContratacao(Usuario usuario, Sessao credencial, Assinatura assinatura) {
+    record ContextoContratacao(Usuario usuario, Sessao credencial, Assinatura assinatura) {
+        Operador operador() {
+            return new Operador(usuario.getId(), usuario.getEmpresaId(), usuario.getPerfil());
+        }
     }
 }

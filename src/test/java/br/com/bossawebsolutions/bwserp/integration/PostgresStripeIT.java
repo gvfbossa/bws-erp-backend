@@ -51,12 +51,14 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
-@SpringBootTest
+@SpringBootTest(properties = "bwserp.juridico.documentos-sinteticos=true")
 @Import(PostgresSessionIT.Tempo.class)
 @MockitoBean(types = ClienteStripe.class)
+@Sql("/documentos-juridicos-sinteticos.sql")
 class PostgresStripeIT extends PostgresIntegrationTestSupport {
 
     private static final String PRECO = "price_sintetico";
@@ -115,7 +117,7 @@ class PostgresStripeIT extends PostgresIntegrationTestSupport {
         var acesso = auth.iniciarContratacao(new UsuariosDto.Login(admin.getEmail(), SENHA));
         var acessoOutro = auth.iniciarContratacao(new UsuariosDto.Login(outro.getEmail(), SENHA));
         UUID empresa = admin.getEmpresaId();
-        assertThatThrownBy(() -> checkout.contratarElements(acesso.token(), acessoOutro.fluxo()))
+        assertThatThrownBy(() -> checkout.contratarElements(acesso.token(), acessoOutro.fluxo(), DocumentosJuridicosFixture.contratacao()))
                 .isInstanceOf(AutenticacaoException.class);
         when(stripe.elementsHabilitado()).thenReturn(true);
         String cliente = "cus_elements";
@@ -131,7 +133,7 @@ class PostgresStripeIT extends PostgresIntegrationTestSupport {
                     return new StripeDados.Sessao(sessao, tentativa.get(), empresa, cliente, null, PRECO, "open",
                             null, fimSessao, ModoCheckout.ELEMENTS, "segredo_sintetico");
                 });
-        assertThat(checkout.contratarElements(acesso.token(), acesso.fluxo()).clientSecret()).isEqualTo("segredo_sintetico");
+        assertThat(checkout.contratarElements(acesso.token(), acesso.fluxo(), DocumentosJuridicosFixture.contratacao()).clientSecret()).isEqualTo("segredo_sintetico");
         assertThat(checkout.consultarContratacao(acesso.token(), acesso.fluxo()).estado())
                 .isEqualTo(EstadoContratacao.CHECKOUT_ABERTO);
         var remota = remota(externa, tentativa.get(), empresa, cliente, null, null);
@@ -222,10 +224,10 @@ class PostgresStripeIT extends PostgresIntegrationTestSupport {
         });
 
         try (var workers = Executors.newFixedThreadPool(2)) {
-            var primeira = workers.submit(() -> checkout.contratar(admin));
+            var primeira = workers.submit(() -> checkout.contratar(admin, DocumentosJuridicosFixture.contratacao()));
             try {
                 assertThat(bloqueando.await(10, TimeUnit.SECONDS)).isTrue();
-                assertThat(workers.submit(() -> checkout.contratar(admin)).get(10, TimeUnit.SECONDS)).isNull();
+                assertThat(workers.submit(() -> checkout.contratar(admin, DocumentosJuridicosFixture.contratacao())).get(10, TimeUnit.SECONDS)).isNull();
 
                 var operadorPlataforma = new Operador(UUID.randomUUID(), Empresa.ID_INICIAL, Perfil.SUPER_ADMIN);
                 assertThatThrownBy(() -> plataforma.concederVip(operadorPlataforma, empresa, "vip-concorrente",
@@ -237,11 +239,11 @@ class PostgresStripeIT extends PostgresIntegrationTestSupport {
             assertThat(primeira.get(10, TimeUnit.SECONDS)).isNull();
         }
 
-        assertThat(checkout.contratar(admin).url()).isEqualTo(URL);
+        assertThat(checkout.contratar(admin, DocumentosJuridicosFixture.contratacao()).url()).isEqualTo(URL);
         when(stripe.consultarSessao("cs_test_concorrente", PRECO)).thenReturn(
                 sessao("cs_test_concorrente", tentativa.get(), empresa, cliente, "open", null,
                         clock.instant().plus(Duration.ofHours(23))));
-        assertThat(checkout.contratar(admin).url()).isEqualTo(URL);
+        assertThat(checkout.contratar(admin, DocumentosJuridicosFixture.contratacao()).url()).isEqualTo(URL);
         assertThat(jdbc.queryForObject("select count(*) from tentativa_checkout where id = ?", Long.class,
                 tentativa.get())).isEqualTo(1L);
         verify(stripe, times(1)).criarCliente(eq(empresa), any());
@@ -250,10 +252,10 @@ class PostgresStripeIT extends PostgresIntegrationTestSupport {
         when(stripe.consultarSessao("cs_test_concorrente", PRECO)).thenReturn(
                 sessao("cs_test_concorrente", tentativa.get(), empresa, cliente, "expired", null,
                         clock.instant().minusSeconds(1)));
-        assertThat(checkout.contratar(admin)).isNull();
+        assertThat(checkout.contratar(admin, DocumentosJuridicosFixture.contratacao())).isNull();
         when(stripe.criarSessao(any(), eq(empresa), eq(cliente), eq(PRECO), any(), any())).thenAnswer(invocacao ->
                 sessao("cs_test_nova", invocacao.getArgument(0), empresa, cliente, "open", null, invocacao.getArgument(5)));
-        assertThat(checkout.contratar(admin).url()).isEqualTo(URL);
+        assertThat(checkout.contratar(admin, DocumentosJuridicosFixture.contratacao()).url()).isEqualTo(URL);
         verify(stripe, times(1)).criarCliente(eq(empresa), any());
     }
 
@@ -271,7 +273,7 @@ class PostgresStripeIT extends PostgresIntegrationTestSupport {
             tentativa.set(invocacao.getArgument(0));
             return sessao("cs_test_ciclo", tentativa.get(), empresa, cliente, "open", null, invocacao.getArgument(5));
         });
-        assertThat(checkout.contratar(admin)).isNotNull();
+        assertThat(checkout.contratar(admin, DocumentosJuridicosFixture.contratacao())).isNotNull();
         assertThat(local(empresa).getEmpresa().isAtivacaoPendente()).isTrue();
 
         String externa = "sub_ciclo";
@@ -305,7 +307,7 @@ class PostgresStripeIT extends PostgresIntegrationTestSupport {
         assertThat(local(outro.empresaId()).getEmpresa().isAtivacaoPendente()).isTrue();
         assertThat(plataforma.receitaRecorrente(plataformaOp).receitaMensalRecorrenteContratadaCentavos())
                 .isEqualTo(mrrInicial + 990);
-        assertThatThrownBy(() -> checkout.contratar(admin)).isInstanceOf(RegraException.class);
+        assertThatThrownBy(() -> checkout.contratar(admin, DocumentosJuridicosFixture.contratacao())).isInstanceOf(RegraException.class);
         assertThatThrownBy(() -> checkout.portal(outro)).isInstanceOf(RegraException.class);
         when(stripe.criarPortal(empresa, cliente)).thenReturn("https://billing.stripe.com/sintetico");
         assertThat(checkout.portal(admin).url()).startsWith("https://billing.stripe.com/");
@@ -322,7 +324,7 @@ class PostgresStripeIT extends PostgresIntegrationTestSupport {
         when(stripe.criarSessao(any(), eq(empresa), eq(cliente), eq(PRECO), any(), any())).thenAnswer(invocacao ->
                 sessao("cs_test_recontratada", invocacao.getArgument(0), empresa, cliente, "complete", "sub_nova",
                         invocacao.getArgument(5)));
-        assertThat(checkout.contratar(admin)).isNull();
+        assertThat(checkout.contratar(admin, DocumentosJuridicosFixture.contratacao())).isNull();
         assertThat(ciclo.reconciliarEvento("invoice.paid", "in_primeira")).isTrue();
         assertThat(local(empresa).getStripeSubscriptionId()).isEqualTo("sub_nova");
         assertThat(local(empresa).getPagoAte()).isNull();
@@ -330,12 +332,8 @@ class PostgresStripeIT extends PostgresIntegrationTestSupport {
     }
 
     private Operador cadastrar() {
-        return tx.execute(status -> {
-            Empresa empresa = empresas.save(Empresa.aguardandoAtivacao("Empresa sintética", null, null,
-                    new EnderecoCadastral("01000000", "Rua sintética", "1", null, "Bairro", "Cidade", "SP")));
-            assinaturas.save(Assinatura.pendente(empresa));
-            return new Operador(UUID.randomUUID(), empresa.getId(), Perfil.ADMIN);
-        });
+        var usuario = cadastrarAdminContratacao();
+        return new Operador(usuario.getId(), usuario.getEmpresaId(), usuario.getPerfil());
     }
 
     private Usuario cadastrarAdminContratacao() {

@@ -1,6 +1,7 @@
 package br.com.bossawebsolutions.bwserp.application.service;
 
 import br.com.bossawebsolutions.bwserp.application.dto.ContaPublicaDto.Cadastro;
+import br.com.bossawebsolutions.bwserp.application.security.Operador;
 import br.com.bossawebsolutions.bwserp.application.support.SenhaBcrypt;
 import br.com.bossawebsolutions.bwserp.domain.entity.Assinatura;
 import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
@@ -24,13 +25,15 @@ public class CadastroEmpresaService {
     private final UsuarioRepository usuarios;
     private final PasswordEncoder encoder;
     private final AssinaturaRepository assinaturas;
+    private final DocumentosJuridicosService juridico;
 
     public CadastroEmpresaService(EmpresaRepository empresas, UsuarioRepository usuarios, PasswordEncoder encoder,
-            AssinaturaRepository assinaturas) {
+            AssinaturaRepository assinaturas, DocumentosJuridicosService juridico) {
         this.empresas = empresas;
         this.usuarios = usuarios;
         this.encoder = encoder;
         this.assinaturas = assinaturas;
+        this.juridico = juridico;
     }
 
     @Transactional
@@ -55,9 +58,11 @@ public class CadastroEmpresaService {
         try {
             var empresa = empresas.save(Empresa.aguardandoAtivacao(dados.nomeResponsavel(), razaoSocial, cnpj,
                     enderecoCadastral));
-            assinaturas.save(Assinatura.pendente(empresa));
-            usuarios.saveAndFlush(Usuario.responsavelCadastro(empresa.getId(), dados.nomeResponsavel(), email,
+            var assinatura = assinaturas.save(Assinatura.pendente(empresa));
+            var usuario = usuarios.saveAndFlush(Usuario.responsavelCadastro(empresa.getId(), dados.nomeResponsavel(), email,
                     senhaHash, cpf, telefone));
+            juridico.registrarCadastro(new Operador(usuario.getId(), empresa.getId(), usuario.getPerfil()),
+                    assinatura.getId(), dados.manifestacoes());
         } catch (DataIntegrityViolationException e) {
             if (e.getCause() instanceof ConstraintViolationException violacao) {
                 String restricao = violacao.getConstraintName();

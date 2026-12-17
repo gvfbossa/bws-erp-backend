@@ -40,7 +40,10 @@ public final class ContaPublicaDto {
                     description = "Obrigatório para PJ. Numérico ou alfanumérico, com ou sem máscara. "
                     + "Os dois dígitos verificadores são numéricos. Para PF, deixe o campo ausente ou nulo.")
             @Size(max = 18) String cnpj,
-            @NotNull @Valid Endereco endereco) {
+            @NotNull @Valid Endereco endereco,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
+                    description = "Aceites explícitos dos Termos e das Condições e ciência da Política de Privacidade.")
+            @Valid JuridicoDto.Manifestacoes manifestacoes) {
 
         @Override
         public String toString() {

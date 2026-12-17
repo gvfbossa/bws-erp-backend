@@ -1274,3 +1274,22 @@ passou na automação e segue pendente de confirmação visual manual. UX-007,
 UX-009 e UX-010 ficaram registradas para a Fase 06. As pendências
 pré-comerciais e a autorização de lançamento permanecem em aberto.
 [Consolidação do Bloco 08D](RELATORIO_FASE_05_BLOCO_08D.md#resultado-final-informado-pelo-operador)
+
+## Fase 06 — Bloco 04A — Levantamento jurídico e técnico
+
+Minutas e análise estática concluídas. O relatório registra os tratamentos
+observados, a diferença entre cancelamento e arrependimento, a ausência de
+aceite versionado e as decisões de publicação e operação ainda pendentes.
+A proposta destina versionamento e prova ao 06.4B e publicação e jornada ao
+06.4C. Etapa documental, sem execução de testes de aplicação.
+[Relatório do Bloco 04A](RELATORIO_FASE_06_BLOCO_04A.md)
+
+## Fase 06 — Bloco 04B — Documentos e manifestações jurídicas
+
+Minutas atualizadas com as decisões institucionais e comerciais. V11 e API de
+catálogo, aceite e recuperação da cópia, com exigência no cadastro e nos
+dois checkouts. O catálogo de produção segue sem documentos semeados. O gate
+final direcionado passou com 32 testes. O ensaio SQL em PostgreSQL 16.8 foi
+complementar, e a homologação PostgreSQL 17 ficou bloqueada pelo acesso ao
+Docker. Pendências legais, operacionais e de frontend estão registradas.
+[Relatório do Bloco 04B](RELATORIO_FASE_06_BLOCO_04B.md)

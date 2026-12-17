@@ -7,6 +7,7 @@ import br.com.bossawebsolutions.bwserp.application.dto.AcaoContratacao;
 import br.com.bossawebsolutions.bwserp.application.dto.AssinaturaDto;
 import br.com.bossawebsolutions.bwserp.application.dto.ContratacaoDto;
 import br.com.bossawebsolutions.bwserp.application.dto.EstadoContratacao;
+import br.com.bossawebsolutions.bwserp.application.dto.JuridicoDto;
 import br.com.bossawebsolutions.bwserp.application.dto.StripeDados;
 import br.com.bossawebsolutions.bwserp.application.exception.StripeIndisponivelException;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
@@ -41,46 +42,52 @@ public class CheckoutService {
     private final PlataformaService plataforma;
     private final ClienteStripe stripe;
     private final AuthService auth;
+    private final DocumentosJuridicosService juridico;
     private final Clock clock;
     private final Clock relogioVigencia;
     private final TransactionTemplate tx;
 
     public CheckoutService(AssinaturaRepository assinaturas, TentativaCheckoutRepository tentativas,
-            PlataformaService plataforma, ClienteStripe stripe, AuthService auth, Clock clock,
+            PlataformaService plataforma, ClienteStripe stripe, AuthService auth, DocumentosJuridicosService juridico, Clock clock,
             @Qualifier("relogioVigencia") Clock relogioVigencia, PlatformTransactionManager transacoes) {
         this.assinaturas = assinaturas;
         this.tentativas = tentativas;
         this.plataforma = plataforma;
         this.stripe = stripe;
         this.auth = auth;
+        this.juridico = juridico;
         this.clock = clock;
         this.relogioVigencia = relogioVigencia;
         this.tx = new TransactionTemplate(transacoes);
     }
 
-    public AssinaturaDto.Checkout contratar(Operador operador) {
+    public AssinaturaDto.Checkout contratar(Operador operador, JuridicoDto.Contratacao aceite) {
         operador.exigirAdmin();
         exigirHabilitado();
-        Reserva reserva = tx.execute(status -> reservar(bloquearAssinatura(operador.empresaId()), ModoCheckout.HOSPEDADO));
+        Reserva reserva = tx.execute(status -> {
+            auth.bloquearAdminCobranca(operador);
+            return reservar(bloquearAssinatura(operador.empresaId()), ModoCheckout.HOSPEDADO, operador, aceite);
+        });
         var sessao = reserva == null ? null : executar(reserva, true);
         return sessao == null ? null : new AssinaturaDto.Checkout(sessao.url(), sessao.expiraEm());
     }
 
-    public ContratacaoDto.Checkout contratarElements(String token, UUID fluxo) {
+    public ContratacaoDto.Checkout contratarElements(String token, UUID fluxo, JuridicoDto.Contratacao aceite) {
         if (!DiagnosticoCheckout.habilitado() || stripe.live()) {
-            return prepararElements(token, fluxo);
+            return prepararElements(token, fluxo, aceite);
         }
         DiagnosticoCheckout.iniciar();
         try {
-            return prepararElements(token, fluxo);
+            return prepararElements(token, fluxo, aceite);
         } finally {
             DiagnosticoCheckout.encerrar();
         }
     }
 
-    private ContratacaoDto.Checkout prepararElements(String token, UUID fluxo) {
+    private ContratacaoDto.Checkout prepararElements(String token, UUID fluxo, JuridicoDto.Contratacao aceite) {
         Reserva reserva = tx.execute(status -> {
-            var assinatura = auth.assinaturaDaContratacao(token, fluxo);
+            var contexto = auth.contextoDaContratacao(token, fluxo);
+            var assinatura = contexto.assinatura();
             exigirHabilitado();
             if (assinatura.getStripeSubscriptionId() != null && !assinatura.isStripeTerminal()
                     && Objects.equals(assinatura.getStripeModoLive(), stripe.live())
@@ -88,7 +95,7 @@ public class CheckoutService {
                 evento("reserva", "assinatura_vinculada_aguarda_cobertura");
                 return null;
             }
-            return reservar(assinatura, ModoCheckout.ELEMENTS);
+            return reservar(assinatura, ModoCheckout.ELEMENTS, contexto.operador(), aceite);
         });
         if (reserva == null) {
             evento("checkout_202", "sem_reserva");
@@ -101,7 +108,7 @@ public class CheckoutService {
         }
         // A chamada ao provedor acontece sem locks. Revalidar antes de entregar a credencial da Stripe.
         return tx.execute(status -> {
-            var assinatura = auth.assinaturaDaContratacao(token, fluxo);
+            var assinatura = auth.contextoDaContratacao(token, fluxo).assinatura();
             if (!verificar("entrega.checkout_permitido", assinatura.permiteCheckout(relogioVigencia.instant()))
                     || !verificar("entrega.expiracao_futura", sessao.expiraEm().isAfter(clock.instant()))) {
                 evento("checkout_202", "revalidacao_da_entrega_rejeitada");
@@ -124,7 +131,7 @@ public class CheckoutService {
     }
 
     public ContratacaoDto.Andamento consultarContratacao(String token, UUID fluxo) {
-        return tx.execute(status -> andamento(auth.assinaturaDaContratacao(token, fluxo)));
+        return tx.execute(status -> andamento(auth.contextoDaContratacao(token, fluxo).assinatura()));
     }
 
     private ContratacaoDto.Andamento andamento(Assinatura assinatura) {
@@ -179,7 +186,7 @@ public class CheckoutService {
     }
 
     public void reconciliar(UUID empresa) {
-        Reserva reserva = tx.execute(status -> reservar(bloquearAssinatura(empresa), null));
+        Reserva reserva = tx.execute(status -> reservar(bloquearAssinatura(empresa), null, null, null));
         if (reserva != null) {
             executar(reserva, false);
         }
@@ -211,7 +218,8 @@ public class CheckoutService {
         return assinaturas.bloquear(empresaId).orElseThrow(RegraException::ausente);
     }
 
-    private Reserva reservar(Assinatura assinatura, ModoCheckout modoSolicitado) {
+    private Reserva reservar(Assinatura assinatura, ModoCheckout modoSolicitado, Operador operador,
+            JuridicoDto.Contratacao aceite) {
         boolean solicitada = modoSolicitado != null;
         Instant agora = clock.instant();
         Instant vigencia = relogioVigencia.instant();
@@ -239,8 +247,11 @@ public class CheckoutService {
             }
             plataforma.registrarExpiracao(assinatura, vigencia);
             assinatura.iniciarContratacao(vigencia);
-            tentativa = tentativas.save(new TentativaCheckout(
+            tentativa = tentativas.saveAndFlush(new TentativaCheckout(
                     assinatura, agora, stripe.live(), stripe.preco(), modoSolicitado));
+        }
+        if (solicitada && Objects.equals(tentativa.getStripeModoLive(), stripe.live())) {
+            juridico.registrarCheckout(operador, assinatura.getId(), tentativa.getId(), nova, stripe.live(), aceite);
         }
         if (tentativa.emProcessamento(agora)) {
             evento("reserva", "ocupada");

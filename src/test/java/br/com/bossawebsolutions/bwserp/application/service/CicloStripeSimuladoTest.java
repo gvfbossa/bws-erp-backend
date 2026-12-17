@@ -61,7 +61,7 @@ class CicloStripeSimuladoTest {
     private final PlataformaService plataforma = new PlataformaService(assinaturas,
             mock(AuditoriaAdministrativaRepository.class), vigencia, stripe);
     private final CheckoutService checkout = new CheckoutService(assinaturas, tentativas, plataforma, stripe,
-            mock(AuthService.class), relogioReal, vigencia, transacoes);
+            mock(AuthService.class), mock(DocumentosJuridicosService.class), relogioReal, vigencia, transacoes);
     private final CicloStripeService ciclo = new CicloStripeService(assinaturas, tentativas, stripe, vigencia, transacoes);
     private final WebhookStripeService webhook = new WebhookStripeService(stripe, eventos, checkout, ciclo, relogioReal);
     private final CobrancaStripeJob job = new CobrancaStripeJob(stripe, webhook, checkout, ciclo);
@@ -83,7 +83,7 @@ class CicloStripeSimuladoTest {
                 .filter(id -> chamada.getArgument(0).equals(assinatura.getStripeSubscriptionId())));
         when(tentativas.findByAssinaturaIdAndEstadoIn(eq(assinatura.getId()), anyCollection())).thenAnswer(chamada ->
                 historico.values().stream().filter(t -> t.getEstado() != EstadoCheckout.ENCERRADA).findFirst());
-        when(tentativas.save(any())).thenAnswer(chamada -> {
+        when(tentativas.saveAndFlush(any())).thenAnswer(chamada -> {
             TentativaCheckout tentativa = chamada.getArgument(0);
             ReflectionTestUtils.setField(tentativa, "id", UUID.randomUUID());
             historico.put(tentativa.getId(), tentativa);
@@ -131,7 +131,7 @@ class CicloStripeSimuladoTest {
         verify(assinaturas).contarComerciaisComCoberturaPaga(fimCarencia.minusSeconds(1));
         vigencia.avancarPara(fimCarencia);
         assertThat(plataforma.consultarPropria(admin).elegivel()).isFalse();
-        assertThatThrownBy(() -> checkout.contratar(admin)).isInstanceOf(RegraException.class);
+        assertThatThrownBy(() -> checkout.contratar(admin, null)).isInstanceOf(RegraException.class);
         when(stripe.criarPortal(empresa.getId(), CLIENTE)).thenReturn("https://billing.stripe.com/sintetico");
         assertThat(checkout.portal(admin).url()).startsWith("https://billing.stripe.com/");
 
@@ -163,7 +163,7 @@ class CicloStripeSimuladoTest {
 
         vigencia.avancarPara(FIM_PRIMEIRO_PERIODO);
         assertThat(plataforma.consultarPropria(admin).elegivel()).isFalse();
-        assertThatThrownBy(() -> checkout.contratar(admin)).isInstanceOf(RegraException.class);
+        assertThatThrownBy(() -> checkout.contratar(admin, null)).isInstanceOf(RegraException.class);
         projetar(FIM_PRIMEIRO_PERIODO, "customer.subscription.deleted", SUBSCRICAO,
                 remota(anterior, FATURA_INICIAL, "canceled", FIM_PRIMEIRO_PERIODO, FIM_PRIMEIRO_PERIODO),
                 semCobrancaNova);
@@ -189,7 +189,7 @@ class CicloStripeSimuladoTest {
         when(stripe.criarSessao(any(), eq(empresa.getId()), eq(CLIENTE), eq(PRECO), any(), eq(expira)))
                 .thenAnswer(chamada -> new StripeDados.Sessao("cs_test_" + idAssinatura, chamada.getArgument(0),
                         empresa.getId(), CLIENTE, idAssinatura, PRECO, "complete", null, expira));
-        assertThat(checkout.contratar(admin)).isNull();
+        assertThat(checkout.contratar(admin, null)).isNull();
         assertThat(assinatura.getStripeSubscriptionId()).isEqualTo(idAssinatura);
         return historico.values().stream().filter(t -> idAssinatura.equals(t.getStripeSubscriptionId()))
                 .findFirst().orElseThrow();

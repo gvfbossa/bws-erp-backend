@@ -1,0 +1,30 @@
+# Fase 06 · Bloco 04B — Documentos versionados e aceite contratual
+
+## Implementação
+
+- As três minutas incorporam a identificação e os canais aprovados, o plano de R$ 9,90, a política comercial e os critérios de conservação. Os Termos incluem licença, propriedade intelectual, dados comerciais, manutenção e suspensão proporcional. O endereço continua pendente. As minutas permanecem em preparação.
+- A [migration V11](src/main/resources/db/migration/V11__documentos_e_manifestacoes_juridicas.sql) cria catálogo e trilha jurídica sem alterar migrations anteriores nem inserir aceites ou documentos de produção. O PostgreSQL valida o SHA-256 do texto UTF-8. Chaves compostas e unicidade protegem o escopo empresarial, a referência à versão e a repetição. Triggers impedem alteração ou exclusão por linha. A prova contém IDs, tipo, versão, hash, instante UTC e, no checkout, tentativa e condições da oferta. IP, CPF, credenciais e cartão ficam fora do registro.
+- O catálogo padrão seleciona `APROVADO` vigente. `EM_PREPARACAO` fica fora da API pública. `BWSERP_JURIDICO_DOCUMENTOS_SINTETICOS=true` seleciona exclusivamente `SINTETICO` e é incompatível com cobrança em modo produção. Para publicar, adicionar uma migration de conteúdo com novas versões aprovadas, vigência e hash dos bytes exatos. A aprovação posterior gera uma nova linha. O texto aprovado deve apontar para rotas públicas definitivas.
+- Cadastro e manifestações confirmam juntos em transação. Nos dois checkouts, a prova é registrada sob o lock da assinatura, antes de chamar o provedor. A mesma tentativa reutiliza sua prova. Retomada legada sem prova exige manifestação atual, no instante em que ocorre. Recontratação exige novo aceite das versões vigentes. Sessões, Portal, reconciliação, VIP e INTERNA seguem as regras existentes. A ciência da Política é registrada separadamente do aceite contratual.
+- O [contrato REST](API_CONTRACT.md#fase-06--bloco-064b--documentos-jurídicos-e-manifestações) documenta catálogo e versões públicas, entrada no cadastro e checkout e cópia por ID de manifestação. A cópia está disponível ao ADMIN elegível ou com Bearer restrito de cobrança, sempre no próprio tenant. Fora das condições de emissão do Bearer, o atendimento institucional continua sendo o canal para pedidos. O frontend atual ainda não envia as manifestações obrigatórias e precisa do Bloco 06.4C para cadastro e contratação de ponta a ponta.
+
+## Verificação e homologação
+
+- Compilação Java 21 e testes direcionados aprovados. O gate final passou com **32 testes, zero falhas, erros ou ignorados**, incluindo versão/hash e oferta divergentes, ausência de manifestações, bloqueio antes do provedor nos dois checkouts, retomada, distinção de ciência, autorização e OpenAPI. Antes dos ajustes finais, a execução auxiliar das classes de cadastro, checkout, ciclo simulado e MVC aprovou 273 testes.
+- PostgreSQL **16.8 descartável, modo single-user**: V1–V11 e fixture sintética executadas em SQL. Confirmados registro válido, rejeição de repetição com mesma tentativa/tipo, vínculo cruzado e mutação de prova/documento. Esse ensaio não executou Flyway, Spring ou concorrência em banco.
+- PostgreSQL **17/Testcontainers**: a suíte `PostgresDocumentosJuridicosIT` compilou. A execução reportou três erros de inicialização por indisponibilidade do Docker no sandbox, antes de qualquer cenário de aplicação. A homologação pendente cobre concorrência, rollback, isolamento da cópia por Bearer de cobrança, legado, recontratação e upgrade pela V11. Nenhuma chamada externa à Stripe foi realizada.
+
+Comandos no backend. O segundo usa a infraestrutura Testcontainers PostgreSQL 17 já existente e Stripe simulada. Execute em host com acesso ao Docker e imagem `postgres:17`, sem variáveis de integração externa e sem usar o banco de desenvolvimento.
+
+```bash
+./mvnw -o -B -ntp '-Dtest=DocumentosJuridicosServiceTest,CadastroEmpresaServiceTest,CheckoutServiceTest,CicloStripeSimuladoTest,SegurancaMvcTest#plataformaECobrancaNaoRecebemAutoridadeComercial+openApiGeradoDocumentaRotasDTOsEIdempotenciaSemEntidades+contaPublicaAceitaJsonSemAutenticacaoEComCacheDesabilitado' test
+./mvnw -o -B -ntp -Dtest=PostgresDocumentosJuridicosIT,PostgresContasPublicasIT,PostgresStripeIT,PostgresFlywayIT test
+```
+
+Para inspeção manual do catálogo em ambiente local descartável, aplicar a V11, carregar a fixture `src/test/resources/documentos-juridicos-sinteticos.sql` nesse banco e iniciar o backend com `BWSERP_JURIDICO_DOCUMENTOS_SINTETICOS=true` e `BWSERP_STRIPE_HABILITADO=false`. Consultar `GET /api/v1/documentos-juridicos`, usar os três IDs, versões e hashes no cadastro PF/PJ e consultar `/api/v1/assinatura/aceites` e `/api/v1/assinatura/aceites/{id}` com Bearer de cobrança. Usar o gate simulado acima para pagamento e retomada.
+
+## Pendências pré-comerciais e 06.4C
+
+- Confirmar endereço cadastral, revisão jurídica, bases e agentes de tratamento, critérios de conservação da prova e backups. Validar arrependimento, reembolso integral, canal na própria jornada e confirmação imediata, reajuste com 30 dias de antecedência e alcance dos direitos de consumo. [CDC, arts. 46, 49 e 51](https://www.planalto.gov.br/ccivil_03/leis/l8078compilado.htm) · [Decreto nº 7.962/2013, arts. 2º, 4º e 5º](https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2013/decreto/d7962.htm)
+- Implementar a operação de retenção (90 dias sem contratar, durante a contratação e 180 dias após o fim do acesso), recontratação com dados preservados no intervalo, exclusão ou anonimização com ressalvas legais, exportação sob solicitação e reembolsos. A V11 guarda a prova e não executa esses procedimentos.
+- **06.4C:** páginas jurídicas, aceite obrigatório no cadastro e na contratação, ciência separada, confirmação e cópia reproduzível. **UX-019:** WhatsApp oficial na landing e nos rodapés público e autenticado. **UX-020:** separar símbolo e nome usando `gmf_logo.png` e `gmf_nome_logo.png` da raiz do frontend, preservando a composição visual. Nenhum desses itens alterou o frontend neste bloco.

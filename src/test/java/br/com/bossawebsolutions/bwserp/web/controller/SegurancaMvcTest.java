@@ -26,6 +26,7 @@ import br.com.bossawebsolutions.bwserp.application.security.LoginLimiter;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
 import br.com.bossawebsolutions.bwserp.application.service.AuthService;
 import br.com.bossawebsolutions.bwserp.application.service.CadastroEmpresaService;
+import br.com.bossawebsolutions.bwserp.application.service.DocumentosJuridicosService;
 import br.com.bossawebsolutions.bwserp.application.service.CheckoutService;
 import br.com.bossawebsolutions.bwserp.application.service.ClienteService;
 import br.com.bossawebsolutions.bwserp.application.service.DashboardService;
@@ -103,7 +104,8 @@ import tools.jackson.databind.node.ObjectNode;
 @WebMvcTest(controllers = { AuthController.class, UsuariosController.class, ProdutoController.class,
         ClienteController.class, EstoqueController.class, VendaController.class, DashboardController.class,
         OperacaoController.class, ContaPublicaController.class, AssinaturaController.class, PlataformaController.class,
-        CobrancaController.class, ContratacaoController.class, StripeWebhookController.class })
+        CobrancaController.class, ContratacaoController.class, DocumentosJuridicosController.class,
+        StripeWebhookController.class })
 @Import({ AuthCookieFilter.class, SegurancaConfig.class, LoginLimiter.class, ContaPublicaLimiter.class, Erros.class,
         ErrosSeguranca.class, OpenApiConfig.class, JsonConfig.class })
 @ImportAutoConfiguration({ SpringDocConfiguration.class, SpringDocWebMvcConfiguration.class,
@@ -113,7 +115,7 @@ import tools.jackson.databind.node.ObjectNode;
         "bwserp.cors-origins=http://localhost:4200" })
 @MockitoBean(types = { UsuarioService.class, AuthService.class, ProdutoService.class, ClienteService.class,
         EstoqueService.class, VendaService.class, DashboardService.class, OperacaoService.class,
-        CadastroEmpresaService.class, RecuperacaoSenhaService.class, PlataformaService.class,
+        CadastroEmpresaService.class, RecuperacaoSenhaService.class, PlataformaService.class, DocumentosJuridicosService.class,
         CheckoutService.class, WebhookStripeService.class })
 class SegurancaMvcTest {
 
@@ -206,12 +208,21 @@ class SegurancaMvcTest {
                 JwtEncoderParameters.from(header, claims.claim("cobranca", true).build())).getTokenValue();
         mvc.perform(get("/api/v1/assinatura").header("Authorization", cobranca))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(get(DocumentosJuridicosController.ACEITES).header("Authorization", cobranca))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(get(DocumentosJuridicosController.COPIA, UUID.randomUUID()).header("Authorization", plataforma))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(DocumentosJuridicosController.COPIA, UUID.randomUUID())
+                .header("Authorization", "Bearer " + token(Perfil.VENDEDOR))).andExpect(status().isForbidden());
+        mvc.perform(get(DocumentosJuridicosController.ACEITES)).andExpect(status().isUnauthorized());
+        mvc.perform(get(DocumentosJuridicosController.DOCUMENTOS)).andExpect(status().isOk());
+        mvc.perform(get(DocumentosJuridicosController.DOCUMENTO, UUID.randomUUID())).andExpect(status().isOk());
         mvc.perform(post(CobrancaController.CHECKOUT).header("Authorization", cobranca))
                 .andExpect(status().isAccepted()).andExpect(header().string("Cache-Control", "no-store"));
         mvc.perform(post(CobrancaController.PORTAL).header("Authorization", cobranca))
                 .andExpect(status().isOk());
         var operador = new Operador(admin.getId(), admin.getEmpresaId(), Perfil.ADMIN);
-        verify(cobrancaStripe).contratar(operador);
+        verify(cobrancaStripe).contratar(operador, null);
         verify(cobrancaStripe).portal(operador);
         mvc.perform(post(CobrancaController.CHECKOUT).header("Authorization", plataforma))
                 .andExpect(status().isForbidden());
@@ -279,7 +290,7 @@ class SegurancaMvcTest {
                 Map.entry("UsuarioCriar", List.of("nome", "email", "senha", "perfil")), Map.entry("UsuarioLogin",
                 List.of("email", "senha")), Map.entry("VendaMotivo", List.of("motivo")),
                 Map.entry("CadastroEmpresaPublico",
-                        List.of("nomeResponsavel", "cpf", "email", "telefone", "senha", "endereco")),
+                        List.of("nomeResponsavel", "cpf", "email", "telefone", "senha", "endereco", "manifestacoes")),
                 Map.entry("EnderecoCadastroPublico", List.of("cep", "logradouro", "numero", "bairro", "cidade", "uf")));
         obrigatorios.forEach((schema, campos) -> {
             List<String> reais = new ArrayList<>();
@@ -308,7 +319,7 @@ class SegurancaMvcTest {
                     ContratacaoController.ACESSO)
                     .contains(path.getKey()));
         }));
-        assertThat(api.path("paths").size()).isEqualTo(43);
+        assertThat(api.path("paths").size()).isEqualTo(47);
         var contratacao = api.path("paths").path(ContratacaoController.CHECKOUT).path("post");
         assertThat(contratacao.path("security").get(0).has("contratacaoCookie")).isTrue();
         assertThat(contratacao.path("security").get(0).has("csrfHeader")).isTrue();
@@ -1072,7 +1083,7 @@ class SegurancaMvcTest {
                         acesso.getCookie("__Host-bwserp-csrf-contratacao")))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(cobrancaStripe);
-        when(cobrancaStripe.contratarElements(token, fluxo))
+        when(cobrancaStripe.contratarElements(token, fluxo, null))
                 .thenReturn(new ContratacaoDto.Checkout("segredo_sintetico", expiraEm));
         mvc.perform(post(ContratacaoController.CHECKOUT).header("Origin", origem)
                 .header("X-CSRF-TOKEN", csrf).header(ContratacaoController.FLUXO, fluxo).cookie(restritos))
