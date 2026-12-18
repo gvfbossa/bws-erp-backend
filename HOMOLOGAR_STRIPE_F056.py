@@ -28,6 +28,7 @@ BACKEND = Path(__file__).resolve().parent
 FRONTEND = (BACKEND / "../../frontend/bws-erp").resolve()
 ORIGEM = "https://127.0.0.1:4303"
 RETORNO_ELEMENTS = "/assinatura/contratacao/retorno"
+MODOS_CATALOGO_SINTETICO = ("integrado-simulado", "sandbox-autorizado")
 ARQUIVOS_08D = BACKEND / "homologacao-f058d"
 CHAVE_PUBLICAVEL = "BWSERP_STRIPE_CHAVE_PUBLICAVEL"
 META_PUBLICAVEL = '<meta name="bws-stripe-publishable-key" content="" />'
@@ -316,6 +317,8 @@ def servir(modo, stripe, execucao, runtime, env, continuar, diagnostico_202):
             "BWSERP_STRIPE_URL_ELEMENTS": ORIGEM + RETORNO_ELEMENTS,
         }
     )
+    if modo in MODOS_CATALOGO_SINTETICO:
+        backend_env["BWSERP_JURIDICO_DOCUMENTOS_SINTETICOS"] = "true"
     contas = {}
     for papel in ("admin", "super_admin_1", "super_admin_2"):
         email = f"{papel.replace('_', '-')}-056@example.invalid"
@@ -342,7 +345,6 @@ def servir(modo, stripe, execucao, runtime, env, continuar, diagnostico_202):
                 "BWSERP_STRIPE_PRECO": simulador.PRECO["id"],
                 "BWSERP_STRIPE_CONFIGURACAO_PORTAL": "bpc_Sintetico",
                 "BWSERP_F058D_STRIPE_LOCAL": stripe_local,
-                "BWSERP_JURIDICO_DOCUMENTOS_SINTETICOS": "true",
             }
         comando = comando_backend(jar, runtime, simulador)
         if diagnostico_202:
@@ -380,7 +382,7 @@ def servir_preview(modo, backend, api, certificado, chave, psql, db_env, env, ru
             [backend],
             continuar,
         )
-        if modo == "integrado-simulado":
+        if modo in MODOS_CATALOGO_SINTETICO:
             executar(
                 "Carga do catálogo jurídico sintético",
                 [*psql[:-1], "-v", "ON_ERROR_STOP=1", "-1", "-f",
