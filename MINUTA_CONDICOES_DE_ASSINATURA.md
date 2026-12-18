@@ -1,16 +1,18 @@
 # Condições de Contratação e Assinatura do Gerencie+Fácil
 
-**Minuta em preparação.** Publicação depende de revisão jurídica, confirmação do endereço e validação operacional.
+**Minuta em preparação, sujeita à revisão jurídica e operacional.** A definição e a divulgação do endereço físico da prestadora são pendências de conformidade jurídica pré-comercial.
 
 ## Oferta
 
-A **GUILHERME VITAL FORTE BOSSA DESENVOLVIMENTO DE SOFTWARE LTDA.**, nome fantasia **Bossa Web Solutions**, CNPJ **55.691.682/0001-18**, com endereço em **[endereço cadastral a confirmar]**, oferece um plano único de **R$ 9,90 mensais por empresa**, com todos os recursos do plano e usuários ilimitados sem cobrança adicional. A oferta é destinada a pessoas físicas e jurídicas. A cobrança é recorrente por cartão de crédito via Stripe, sem taxa de adesão, fidelidade ou multa de cancelamento. [Site da Bossa Web Solutions](https://bossawebsolutions.com.br)
+A **GUILHERME VITAL FORTE BOSSA DESENVOLVIMENTO DE SOFTWARE LTDA.**, nome fantasia **Bossa Web Solutions**, CNPJ **55.691.682/0001-18**, oferece um plano único de **R$ 9,90 mensais por empresa**, com todos os recursos do plano e usuários ilimitados sem cobrança adicional. A oferta é destinada a pessoas físicas e jurídicas. A cobrança é recorrente por cartão de crédito via Stripe, sem taxa de adesão, fidelidade ou multa de cancelamento.
+
+O e-mail **contato@bossawebsolutions.com.br** recebe dúvidas e pedidos contratuais. Para suporte técnico e comercial, use o WhatsApp **(11) 95346-8808**. [Site da Bossa Web Solutions](https://bossawebsolutions.com.br)
 
 ## Contratação e renovação
 
 Confira os dados cadastrais, o preço, a recorrência e as condições antes de confirmar. A criação da conta deixa o cadastro pendente. A área de gestão é liberada após o Gerencie+Fácil confirmar o primeiro pagamento na Stripe. Após a confirmação, a assinatura se renova mensalmente enquanto estiver vigente e sem cancelamento agendado. O período de acesso pago acompanha o período confirmado na fatura. O administrador pode consultar faturas e atualizar o meio de pagamento no portal de cobrança da Stripe, acessível pela área de assinatura quando disponível para a conta.
 
-Eventual reajuste será comunicado com antecedência mínima de 30 dias, com indicação da data de aplicação e das condições de continuidade. O preço do período já pago permanece preservado. Aplicam-se as exigências legais de revisão de preço e concordância, quando cabíveis. A redação e o procedimento de reajuste dependem de revisão jurídica antes da publicação.
+Eventual reajuste será comunicado por e-mail com antecedência mínima de 30 dias, com indicação da data de aplicação e das condições de continuidade. O preço do período já pago permanece preservado. Serão observadas as exigências legais, inclusive a obtenção de concordância expressa quando aplicável. A redação e o procedimento de reajuste dependem de revisão jurídica antes da publicação.
 
 ## Falha de pagamento e regularização
 
@@ -18,9 +20,11 @@ Se a renovação ficar inadimplente, o acesso continua até o fim do período pa
 
 ## Cancelamento e direito de arrependimento
 
-O administrador pode agendar o cancelamento no portal de cobrança pela área de assinatura. A renovação é interrompida e o acesso usual continua até o fim do período pago. No cancelamento convencional após o prazo aplicável de arrependimento, não há reembolso proporcional, ressalvadas as hipóteses legais de restituição. Consulte a [Política de Privacidade](MINUTA_POLITICA_DE_PRIVACIDADE.md) para informações sobre conservação e direitos dos titulares.
+O administrador pode agendar o cancelamento convencional no portal de cobrança pela área **Minha assinatura**. O agendamento interrompe a renovação e mantém o acesso até o fim do período pago. Após o prazo aplicável de arrependimento, o cancelamento convencional segue sem reembolso proporcional, ressalvados os direitos legais, inclusive nas hipóteses de restituição. Consulte a [Política de Privacidade](MINUTA_POLITICA_DE_PRIVACIDADE.md) para informações sobre conservação e direitos dos titulares.
 
-Quando aplicável, o consumidor pode exercer o direito de arrependimento em até sete dias, contados da assinatura do contrato ou do recebimento do serviço, conforme o caso, com reembolso integral, imediato e monetariamente atualizado. O pedido pode ser feito pelo e-mail **contato@bossawebsolutions.com.br** ou por **[funcionalidade de arrependimento no mesmo meio da contratação, pendente de definição e operação]**. O recebimento do pedido será confirmado de imediato e a prestadora comunicará o arrependimento à instituição financeira ou administradora do cartão para impedir a cobrança ou providenciar o estorno, conforme o caso. O e-mail também recebe dúvidas e pedidos contratuais. Para suporte técnico e comercial, use o WhatsApp **(11) 95346-8808**. [CDC, art. 49](https://www.planalto.gov.br/ccivil_03/leis/l8078compilado.htm) · [Decreto nº 7.962/2013, arts. 4º e 5º](https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2013/decreto/d7962.htm)
+Quando aplicável, o consumidor pode exercer o direito de arrependimento em até sete dias, contados da assinatura do contrato ou do recebimento do serviço, conforme o caso. O pedido pode ser feito pelo e-mail **contato@bossawebsolutions.com.br**. O consumidor também poderá usar a funcionalidade específica de arrependimento em **Minha assinatura**, que ainda depende de implementação e homologação. A Bossa Web Solutions enviará confirmação eletrônica imediata do recebimento do pedido. [CDC, art. 49](https://www.planalto.gov.br/ccivil_03/leis/l8078compilado.htm) · [Decreto nº 7.962/2013, arts. 4º e 5º](https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2013/decreto/d7962.htm)
+
+Nas hipóteses legais, o reembolso é integral, imediato e monetariamente atualizado. O procedimento inicial previsto é a operação manual pela Bossa Web Solutions no painel Stripe. A prestadora comunicará de imediato o arrependimento à instituição financeira ou à administradora do cartão para impedir o lançamento da cobrança ou providenciar o estorno, conforme o caso. O fluxo de confirmação e reembolso ainda depende de validação operacional. [CDC, art. 49](https://www.planalto.gov.br/ccivil_03/leis/l8078compilado.htm) · [Decreto nº 7.962/2013, art. 5º](https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2013/decreto/d7962.htm)
 
 ## Modalidades sem cobrança
 

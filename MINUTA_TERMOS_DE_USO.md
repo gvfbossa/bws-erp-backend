@@ -1,10 +1,10 @@
 # Termos de Uso do Gerencie+Fácil
 
-**Minuta em preparação.** Publicação depende de revisão jurídica, confirmação do endereço e validação operacional.
+**Minuta em preparação, sujeita à revisão jurídica e operacional.** A definição e a divulgação do endereço físico da prestadora são pendências de conformidade jurídica pré-comercial.
 
 ## Prestadora e serviço
 
-O Gerencie+Fácil é um serviço online de gestão comercial da **GUILHERME VITAL FORTE BOSSA DESENVOLVIMENTO DE SOFTWARE LTDA.**, nome fantasia **Bossa Web Solutions**, CNPJ **55.691.682/0001-18**, com endereço em **[endereço cadastral a confirmar]**. Atendimento jurídico, contratual e de privacidade pelo e-mail **contato@bossawebsolutions.com.br**. Suporte técnico e comercial pelo WhatsApp **(11) 95346-8808**. [Site da Bossa Web Solutions](https://bossawebsolutions.com.br)
+O Gerencie+Fácil é um serviço online de gestão comercial da **GUILHERME VITAL FORTE BOSSA DESENVOLVIMENTO DE SOFTWARE LTDA.**, nome fantasia **Bossa Web Solutions**, CNPJ **55.691.682/0001-18**. Atendimento jurídico, contratual e de privacidade pelo e-mail **contato@bossawebsolutions.com.br**. Suporte técnico e comercial pelo WhatsApp **(11) 95346-8808**. [Site da Bossa Web Solutions](https://bossawebsolutions.com.br)
 
 O serviço permite cadastrar produtos e clientes, controlar estoque, registrar vendas e recebimentos e consultar históricos e indicadores. Os lançamentos de recebimento e estorno das vendas são registros de gestão. O estabelecimento continua responsável pelos pagamentos e devoluções de suas vendas, pela emissão de documentos fiscais e pelo cumprimento das obrigações de sua atividade. A cobrança da assinatura é regida pelas [Condições de Contratação e Assinatura](MINUTA_CONDICOES_DE_ASSINATURA.md).
 
@@ -16,7 +16,7 @@ Use o serviço para fins lícitos e dentro das permissões concedidas. É vedado
 
 ## Acesso, dados e responsabilidades
 
-O acesso depende do estado da conta, das permissões do usuário e da cobertura da assinatura. Os efeitos da inadimplência e do cancelamento seguem as Condições de Assinatura. O tratamento dos dados e os direitos dos titulares são descritos na [Política de Privacidade](MINUTA_POLITICA_DE_PRIVACIDADE.md).
+O acesso depende do estado da conta, das permissões do usuário e da cobertura da assinatura. As [Condições de Contratação e Assinatura](MINUTA_CONDICOES_DE_ASSINATURA.md) descrevem os efeitos da inadimplência e do cancelamento, o direito de arrependimento e os canais previstos para exercê-lo. A [Política de Privacidade](MINUTA_POLITICA_DE_PRIVACIDADE.md) descreve os prazos de conservação, a preservação dos dados em caso de recontratação dentro do prazo, a exportação prevista e os direitos dos titulares.
 
 A prestadora responde pela prestação do serviço e por suas obrigações legais. O contratante responde pelas informações que insere, pelas permissões que concede e pelas operações do seu estabelecimento. Permanecem assegurados os direitos e as responsabilidades previstos na legislação brasileira, inclusive os do consumidor quando aplicáveis.
 
