@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import br.com.bossawebsolutions.bwserp.application.dto.AcaoContratacao;
+import br.com.bossawebsolutions.bwserp.application.dto.ArrependimentoDto;
 import br.com.bossawebsolutions.bwserp.application.dto.ClienteDto;
 import br.com.bossawebsolutions.bwserp.application.dto.ContaAReceberDto;
 import br.com.bossawebsolutions.bwserp.application.dto.ContratacaoDto;
@@ -25,6 +26,7 @@ import br.com.bossawebsolutions.bwserp.application.security.AuthCookieFilter;
 import br.com.bossawebsolutions.bwserp.application.security.ContaPublicaLimiter;
 import br.com.bossawebsolutions.bwserp.application.security.LoginLimiter;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
+import br.com.bossawebsolutions.bwserp.application.service.ArrependimentoService;
 import br.com.bossawebsolutions.bwserp.application.service.AuthService;
 import br.com.bossawebsolutions.bwserp.application.service.CadastroEmpresaService;
 import br.com.bossawebsolutions.bwserp.application.service.DocumentosJuridicosService;
@@ -48,6 +50,7 @@ import br.com.bossawebsolutions.bwserp.domain.enums.Canal;
 import br.com.bossawebsolutions.bwserp.domain.enums.Forma;
 import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
+import br.com.bossawebsolutions.bwserp.domain.enums.SituacaoArrependimento;
 import br.com.bossawebsolutions.bwserp.domain.enums.StatusFinanceiro;
 import br.com.bossawebsolutions.bwserp.domain.enums.StatusPagamento;
 import br.com.bossawebsolutions.bwserp.domain.enums.StatusVenda;
@@ -108,7 +111,7 @@ import tools.jackson.databind.node.ObjectNode;
         FinanceiroController.class,
         OperacaoController.class, ContaPublicaController.class, AssinaturaController.class, PlataformaController.class,
         CobrancaController.class, ContratacaoController.class, DocumentosJuridicosController.class,
-        StripeWebhookController.class, MinhaContaController.class })
+        StripeWebhookController.class, MinhaContaController.class, ArrependimentoController.class })
 @Import({ AuthCookieFilter.class, SegurancaConfig.class, LoginLimiter.class, ContaPublicaLimiter.class, Erros.class,
         ErrosSeguranca.class, OpenApiConfig.class, JsonConfig.class })
 @ImportAutoConfiguration({ SpringDocConfiguration.class, SpringDocWebMvcConfiguration.class,
@@ -119,7 +122,7 @@ import tools.jackson.databind.node.ObjectNode;
 @MockitoBean(types = { UsuarioService.class, AuthService.class, ProdutoService.class, ClienteService.class,
         EstoqueService.class, VendaService.class, DashboardService.class, OperacaoService.class,
         CadastroEmpresaService.class, RecuperacaoSenhaService.class, PlataformaService.class, DocumentosJuridicosService.class,
-        CheckoutService.class, WebhookStripeService.class, MinhaContaService.class })
+        CheckoutService.class, WebhookStripeService.class, MinhaContaService.class, ArrependimentoService.class })
 class SegurancaMvcTest {
 
     private final AuthCookieFilter cookies;
@@ -152,13 +155,14 @@ class SegurancaMvcTest {
     private final RecuperacaoSenhaService recuperacaoSenha;
     private final CheckoutService cobrancaStripe;
     private final WebhookStripeService webhookStripe;
+    private final ArrependimentoService arrependimento;
 
     @Autowired
     SegurancaMvcTest(JsonMapper json, MockMvc mvc, JwtEncoder encoder, UsuarioService usuarios, AuthService auth,
             ProdutoService produtos, ClienteService clientes, EstoqueService estoque, VendaService vendas,
             DashboardService dashboard, AuthCookieFilter cookies, MinhaContaService conta, OperacaoService operacoes,
             CadastroEmpresaService cadastroPublico, RecuperacaoSenhaService recuperacaoSenha,
-            CheckoutService cobrancaStripe, WebhookStripeService webhookStripe) {
+            CheckoutService cobrancaStripe, WebhookStripeService webhookStripe, ArrependimentoService arrependimento) {
         this.cookies = cookies;
         this.conta = conta;
         this.json = json;
@@ -176,6 +180,7 @@ class SegurancaMvcTest {
         this.recuperacaoSenha = recuperacaoSenha;
         this.cobrancaStripe = cobrancaStripe;
         this.webhookStripe = webhookStripe;
+        this.arrependimento = arrependimento;
     }
 
     UUID id = UUID.randomUUID();
@@ -246,6 +251,61 @@ class SegurancaMvcTest {
                 .andExpect(cookie().httpOnly("__Host-bwserp-csrf", true))
                 .andExpect(jsonPath("$.accessToken").exists()).andExpect(jsonPath("$.refreshToken").doesNotExist());
         verify(conta).trocarSenha(any(), eq(id), eq(refresh.getValue()), any());
+    }
+
+    @Test
+    void arrependimentoConfirmaProtocoloESeparaCobrancaDaPlataforma() throws Exception {
+        String rota = ArrependimentoController.ROTA;
+        UUID tentativa = UUID.randomUUID();
+        UUID protocolo = UUID.randomUUID();
+        Instant momento = Instant.parse("2026-01-02T03:04:05Z");
+        var recibo = new ArrependimentoDto.Protocolo(protocolo, tentativa, momento, SituacaoArrependimento.RECEBIDA,
+                null, null, null, null);
+        String corpo = """
+                {"tentativaId":"%s"}
+                """.formatted(tentativa);
+        when(arrependimento.solicitar(any(), eq(tentativa)))
+                .thenReturn(new Resultado<>(recibo, false), new Resultado<>(recibo, true));
+        when(arrependimento.consultarPropria(any(), eq(protocolo))).thenReturn(recibo);
+
+        mvc.perform(post(rota).contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post(rota).header("Authorization", "Bearer " + token(Perfil.VENDEDOR))
+                .contentType(MediaType.APPLICATION_JSON).content(corpo)).andExpect(status().isForbidden());
+
+        var admin = EntidadesFixture.identificar(EntidadesFixture.usuario(Perfil.ADMIN), id);
+        doReturn(admin).when(auth).autenticarCobranca(id, id);
+        var claims = JwtClaimsSet.builder().issuer("bwserp").audience(List.of("bwserp-api")).subject(id.toString())
+                .claim("sid", id.toString()).claim("cobranca", true).issuedAt(Instant.now())
+                .expiresAt(Instant.now().plusSeconds(300)).build();
+        String cobranca = "Bearer " + encoder.encode(JwtEncoderParameters.from(
+                JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
+        mvc.perform(post(rota).header("Authorization", cobranca).contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isCreated()).andExpect(header().string("Location", rota + "/" + protocolo))
+                .andExpect(header().string("Cache-Control", "no-store")).andExpect(jsonPath("$.protocolo").value(protocolo.toString()))
+                .andExpect(jsonPath("$.situacao").value("RECEBIDA")).andExpect(jsonPath("$.recebidaEm").value(momento.toString()))
+                .andExpect(jsonPath("$.resultado").doesNotExist()).andExpect(jsonPath("$.referenciaReembolso").doesNotExist());
+        mvc.perform(post(rota).header("Authorization", "Bearer " + token(Perfil.ADMIN))
+                .contentType(MediaType.APPLICATION_JSON).content(corpo)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.protocolo").value(protocolo.toString()));
+        mvc.perform(post(rota).header("Authorization", cobranca).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(ArrependimentoController.PROTOCOLO, protocolo).header("Authorization", cobranca))
+                .andExpect(status().isOk());
+        mvc.perform(post(ArrependimentoController.DETALHE_ADMINISTRATIVO + "/analise", protocolo)
+                .header("Authorization", cobranca)).andExpect(status().isForbidden());
+
+        var superAdmin = Usuario.permanente(id, "Plataforma sintética", "plataforma@example.invalid", "hash-sintetico");
+        doReturn(superAdmin).when(auth).autenticar(eq(id), eq(id));
+        var plataformaClaims = JwtClaimsSet.builder().issuer("bwserp").audience(List.of("bwserp-api"))
+                .subject(id.toString()).claim("sid", id.toString()).issuedAt(Instant.now())
+                .expiresAt(Instant.now().plusSeconds(300)).build();
+        String plataforma = "Bearer " + encoder.encode(JwtEncoderParameters.from(
+                JwsHeader.with(MacAlgorithm.HS256).build(), plataformaClaims)).getTokenValue();
+        mvc.perform(get(ArrependimentoController.PLATAFORMA).header("Authorization", plataforma))
+                .andExpect(status().isOk());
+        mvc.perform(get(ArrependimentoController.PROTOCOLO, protocolo).header("Authorization", plataforma))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -410,7 +470,11 @@ class SegurancaMvcTest {
                     ContratacaoController.ACESSO)
                     .contains(path.getKey()));
         }));
-        assertThat(api.path("paths").size()).isEqualTo(53);
+        assertThat(api.path("paths").size()).isEqualTo(60);
+        var pedidoArrependimento = api.path("paths").path(ArrependimentoController.ROTA).path("post");
+        assertThat(pedidoArrependimento.path("responses").has("201")).isTrue();
+        assertThat(pedidoArrependimento.path("responses").has("200")).isTrue();
+        assertThat(pedidoArrependimento.path("responses").path("201").path("headers").has("Cache-Control")).isTrue();
         var trocaSenha = api.path("paths").path(MinhaContaController.SENHA).path("post");
         var requisitosTroca = trocaSenha.path("security").get(0);
         assertThat(requisitosTroca.has("bearerAuth")).isTrue();

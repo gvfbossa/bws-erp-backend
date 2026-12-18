@@ -5,6 +5,7 @@ import br.com.bossawebsolutions.bwserp.application.security.AuthCookieFilter;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
 import br.com.bossawebsolutions.bwserp.application.service.AuthService;
 import br.com.bossawebsolutions.bwserp.web.controller.MinhaContaController;
+import br.com.bossawebsolutions.bwserp.web.controller.ArrependimentoController;
 import br.com.bossawebsolutions.bwserp.web.controller.AssinaturaController;
 import br.com.bossawebsolutions.bwserp.web.controller.CobrancaController;
 import br.com.bossawebsolutions.bwserp.web.controller.ContratacaoController;
@@ -147,10 +148,13 @@ public class SegurancaConfig {
                                 ContratacaoController.ROTA, DocumentosJuridicosController.DOCUMENTOS,
                                 DocumentosJuridicosController.DOCUMENTO).permitAll()
                         .requestMatchers("/api/v1/plataforma/**").hasRole("SUPER_ADMIN")
-                        .requestMatchers(HttpMethod.POST, CobrancaController.CHECKOUT, CobrancaController.PORTAL)
+                        .requestMatchers(HttpMethod.POST, CobrancaController.CHECKOUT, CobrancaController.PORTAL,
+                                ArrependimentoController.ROTA)
                                 .hasAnyRole("ADMIN", "COBRANCA")
                         .requestMatchers(HttpMethod.GET, AssinaturaController.ROTA, DocumentosJuridicosController.ACEITES,
-                                DocumentosJuridicosController.COPIA).hasAnyRole("ADMIN", "COBRANCA")
+                                DocumentosJuridicosController.COPIA, ArrependimentoController.ROTA,
+                                ArrependimentoController.PROTOCOLO, ArrependimentoController.CONTRATACOES)
+                                .hasAnyRole("ADMIN", "COBRANCA")
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/me").hasAnyRole("ADMIN", "VENDEDOR", "SUPER_ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/produtos", "/api/v1/estoque/entradas",
                                 "/api/v1/estoque/ajustes", "/api/v1/vendas/*/cancelamento",

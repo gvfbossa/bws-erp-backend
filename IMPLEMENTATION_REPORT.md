@@ -1342,3 +1342,24 @@ ancora o prazo e atualiza sua atividade, com novo identificador. O ensaio
 SQL isolado em PostgreSQL 16.8 reproduziu o SQLSTATE 23514 para o estado
 anterior e aceitou o corrigido. A `IllegalStateException` do relatório
 pertence ao teste que injeta falha na emissão e verifica o rollback.
+
+## Fase 06.6C.2 — Consolidação das minutas jurídicas
+
+As três minutas consolidam a identificação institucional, os prestadores, a
+conservação de dados, a política de backup e as regras de reajuste e
+arrependimento. A guarda legal dos registros de acesso tem prazo próprio.
+Divulgação do endereço físico, transferências internacionais e procedimentos
+pendentes seguem para revisão jurídica e operacional. A validação foi documental.
+[Relatório do Bloco 06.6C.2](RELATORIO_FASE_06_BLOCO_06C_2.md)
+
+## Fase 06.6C.3A — Backend do direito de arrependimento
+
+A V14 registra uma solicitação por tentativa de Checkout, com protocolo
+imediato após a transação e histórico das decisões administrativas. O registro
+do pedido e de sua conclusão não modifica a cobrança ou a cobertura. O build
+limpo passou 279 testes direcionados. As restrições da V14 foram exercitadas
+em PostgreSQL 16.8 descartável. O responsável pelo projeto informou sucesso
+na execução manual de `PostgresArrependimentoIT` e `PostgresFlywayIT` no host
+com PostgreSQL 17. Frontend, notificações e homologação operacional Stripe
+seguem pendentes.
+[Relatório do Bloco 06.6C.3A](RELATORIO_FASE_06_BLOCO_06C_3A.md)

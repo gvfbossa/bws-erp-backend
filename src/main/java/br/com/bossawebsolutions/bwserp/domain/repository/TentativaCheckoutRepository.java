@@ -7,6 +7,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
@@ -15,6 +17,14 @@ public interface TentativaCheckoutRepository extends JpaRepository<TentativaChec
     Optional<TentativaCheckout> findByAssinaturaIdAndEstadoIn(UUID id, Collection<EstadoCheckout> estados);
 
     Optional<TentativaCheckout> findByIdAndAssinaturaEmpresaId(UUID id, UUID empresaId);
+
+    @Query("""
+            select t from TentativaCheckout t
+            where t.assinatura.empresa.id = :empresaId
+                and (t.stripeSubscriptionId is not null or (t.estado = ABERTA and t.stripeSessionId is not null))
+            order by t.iniciadaEm desc nulls last, t.id
+            """)
+    Page<TentativaCheckout> listarParaArrependimento(UUID empresaId, Pageable pagina);
 
     @Query(value = """
             select a.empresa_id from tentativa_checkout t join assinatura a on a.id = t.assinatura_id
