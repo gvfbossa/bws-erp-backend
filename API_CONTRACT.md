@@ -7,7 +7,7 @@ Base /api/v1. JSON camelCase, UUID, datas ISO-8601, dinheiro decimal com duas ca
 | GET /auth/me | perfil atual |
 | GET/POST /usuarios | admin; criar com nome,email,senha,perfil |
 | PATCH /usuarios/{id} | admin da empresa; nome,perfil,ativo; proteger último ADMIN ativo da empresa |
-| GET/POST /produtos | listar/criar; sku,nome,descricao,pesoGramas,precoVenda,perecivel |
+| GET/POST /produtos | listar/criar; sku,nome,descricao,pesoGramas,precoVenda,perecivel,estoqueInicial opcional no POST |
 | GET/PATCH /produtos/{id} | consultar/editar/inativar |
 | GET/POST /clientes | listar/criar; nome,documento,telefone,tipo |
 | GET/PATCH /clientes/{id} | consultar/editar/inativar |
@@ -27,6 +27,61 @@ Base /api/v1. JSON camelCase, UUID, datas ISO-8601, dinheiro decimal com duas ca
 | GET /dashboard | inicio,fim; indicadores conforme regras e perfil |
 
 Criações 201, repetição idempotente 200, consultas/alterações 200. Não expor senha_hash. Listagens vendedor respeitam propriedade; estoque consultável por vendedor, alterações admin. Documentar contratos concretos gerados e alinhar frontend a eles. Bootstrap local da empresa inicial por variáveis explícitas. Configuração obrigatória ausente impede o startup com mensagem segura.
+
+## Fase 06 — Bloco 05B.2A — Gerencie+Fácil
+
+### Canais de venda
+
+`POST /vendas` aceita os nove valores de `canal` abaixo. Use os mesmos valores no
+filtro `GET /vendas?canal=WHATSAPP`. A listagem e o detalhe retornam o valor
+gravado na venda. Valores desconhecidos retornam 400.
+
+`VENDA_DIRETA`, `PORTA_A_PORTA`, `LOJA_FISICA`, `WHATSAPP`, `REDES_SOCIAIS`,
+`LOJA_VIRTUAL`, `MARKETPLACE`, `TELEFONE`, `OUTROS`.
+
+### Cadastro com estoque inicial
+
+`POST /produtos` exige perfil ADMIN na empresa autenticada. Envie
+`Idempotency-Key` quando incluir `estoqueInicial`. Exemplo de corpo:
+
+```json
+{
+  "sku": "PROD-SINTETICO-01",
+  "nome": "Produto demonstrativo",
+  "precoVenda": 6.50,
+  "perecivel": true,
+  "estoqueInicial": {
+    "quantidade": 25,
+    "custoUnitario": 2.30,
+    "fabricacao": "2026-12-01",
+    "validade": "2027-01-01"
+  }
+}
+```
+
+- `estoqueInicial` omitido ou nulo cadastra apenas o produto e permite omitir
+  o cabeçalho. Um objeto de estoque exige `quantidade` inteira entre 1 e
+  2.147.483.647 e `custoUnitario` entre 0 e 99.999.999.999.999.999,99, com até
+  duas casas decimais.
+- `codigoLote` omitido ou nulo recebe `INICIAL-<id-do-produto>`. Se enviado,
+  aceita até 80 caracteres e precisa conter texto. `fabricacao` e `validade`
+  usam `YYYY-MM-DD`. Envie validade para perecíveis. Quando ambas as datas
+  forem informadas, a fabricação deve ser anterior ou igual à validade.
+- O cabeçalho aceita de 1 a 100 caracteres no conjunto `[A-Za-z0-9._:-]`.
+  Conserve a mesma chave e o mesmo corpo para reenvios da mesma intenção.
+  A chave tem escopo de cadastro de produto, empresa e operador. O cadastro
+  sem estoque também pode enviar a chave para habilitar recuperação.
+- O primeiro sucesso retorna `201` com `ProdutoView`. O reenvio com a mesma
+  chave e conteúdo retorna `200` com a representação atual do mesmo produto.
+  Chave com conteúdo divergente retorna `409 CHAVE_REUTILIZADA`. SKU duplicado
+  na mesma empresa gera `409 CONFLITO`. A chave obrigatória ausente ou inválida
+  gera `400 CHAVE_INVALIDA`.
+- Falhas de entrada revertem o cadastro completo. Perecível sem validade retorna
+  `400 VALIDADE_OBRIGATORIA`. Datas invertidas retornam `400 DATAS_INVALIDAS`.
+  Código de lote em branco retorna `400 CODIGO_LOTE_INVALIDO`.
+- Consulte o lote em `GET /estoque/lotes?produto=<id>`. Após o cadastro, use as
+  rotas de estoque para entradas e ajustes. `PATCH /produtos/{id}` rejeita
+  `estoqueInicial`.
 
 ## Correções de contrato — Bloco 1
 

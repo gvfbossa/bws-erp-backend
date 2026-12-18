@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
@@ -468,6 +469,129 @@ class PostgresMultiempresaIT extends PostgresIntegrationTestSupport {
         assertThat(saldo(a, da)).isEqualTo(3);
         assertThat(saldo(b, db)).isEqualTo(5);
         assertThat(total(a, "mov_estoque")).isEqualTo(3);
+    }
+
+    @Test
+    void bloco05b2aCanaisAceitosNoCadastroEFiltradosNaConsulta() throws Exception {
+        var conta = criarEmpresa();
+        var dados = criarDados(conta, 20, 12);
+        var canais = List.of("VENDA_DIRETA", "PORTA_A_PORTA", "LOJA_FISICA", "WHATSAPP", "REDES_SOCIAIS",
+                "LOJA_VIRTUAL", "MARKETPLACE", "TELEFONE", "OUTROS");
+        for (String canal : canais) {
+            String pedido = venda(dados.cliente(), dados.produto(), 12).replace("VENDA_DIRETA", canal);
+            var criada = negocio(conta, "/vendas", "venda-" + canal, pedido)
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.canal").value(canal));
+            UUID id = id(criada);
+            enviar(conta, get(API + "/vendas").param("canal", canal))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                    .andExpect(jsonPath("$.content[0].id").value(id.toString()))
+                    .andExpect(jsonPath("$.content[0].canal").value(canal));
+        }
+        String invalida = venda(dados.cliente(), dados.produto(), 12).replace("VENDA_DIRETA", "INVALIDO");
+        negocio(conta, "/vendas", "venda-invalida", invalida).andExpect(status().isBadRequest());
+        enviar(conta, get(API + "/vendas").param("canal", "INVALIDO")).andExpect(status().isBadRequest());
+        assertThat(total(conta, "venda")).isEqualTo(9);
+    }
+
+    @Test
+    void bloco05b2aCadastroSemEstoquePreservaContratoEPermissao() throws Exception {
+        var a = criarEmpresa();
+        String produto = """
+                {"sku":"SEM-ESTOQUE","nome":"Produto sintético","precoVenda":12,"perecivel":true}
+                """;
+        var vendedor = criarConta(a.empresa(), Perfil.VENDEDOR);
+        enviar(vendedor, post(API + "/produtos"), produto).andExpect(status().isForbidden());
+        enviar(a, post(API + "/produtos"), produto).andExpect(status().isCreated());
+        assertThat(total(a, "produto")).isEqualTo(1);
+        assertThat(total(a, "lote")).isZero();
+        assertThat(total(a, "mov_estoque")).isZero();
+    }
+
+    @Test
+    void bloco05b2aCadastroComEstoqueReverteFalhasERecuperaMesmaChave() throws Exception {
+        var conta = criarEmpresa();
+        String cadastro = """
+                {"sku":"INICIAL","nome":"Produto sintético","precoVenda":12,"perecivel":true,
+                 "estoqueInicial":%s}
+                """;
+        String valido = cadastro.formatted("""
+                {"quantidade":2147483647,"custoUnitario":99999999999999999.99,
+                 "fabricacao":"2026-12-01","validade":"2027-01-01"}
+                """);
+        String chave = "cadastro-inicial";
+        enviar(conta, post(API + "/produtos"), valido).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("CHAVE_INVALIDA"));
+        negocio(conta, "/produtos", chave, cadastro.formatted("{\"quantidade\":1,\"custoUnitario\":1}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDADE_OBRIGATORIA"));
+        negocio(conta, "/produtos", chave, valido.replace("2026-12-01", "2027-12-01"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("DATAS_INVALIDAS"));
+        assertThat(total(conta, "produto")).isZero();
+        assertThat(total(conta, "lote")).isZero();
+        assertThat(total(conta, "mov_estoque")).isZero();
+
+        UUID produto = id(negocio(conta, "/produtos", chave, valido).andExpect(status().isCreated()));
+        assertThat(id(negocio(conta, "/produtos", chave, valido).andExpect(status().isOk()))).isEqualTo(produto);
+        negocio(conta, "/produtos", chave, valido.replace("2147483647", "2"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CHAVE_REUTILIZADA"));
+        enviar(conta, patch(API + "/produtos/{id}", produto), "{\"sku\":\"EDITADO\"}").andExpect(status().isOk());
+        negocio(conta, "/produtos", chave, valido).andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(produto.toString())).andExpect(jsonPath("$.sku").value("EDITADO"));
+        assertThat(total(conta, "produto")).isEqualTo(1);
+        assertThat(total(conta, "lote")).isEqualTo(1);
+        assertThat(total(conta, "mov_estoque")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from produto p join lote l on l.produto_id = p.id
+                join mov_estoque m on m.lote_id = l.id
+                where p.id = ? and p.empresa_id = ? and l.empresa_id = p.empresa_id and m.empresa_id = p.empresa_id
+                    and p.created_by = ? and l.created_by = p.created_by and m.created_by = p.created_by
+                    and m.usuario_id = p.created_by and m.usuario_nome_no_evento = 'ADMIN sintético'
+                    and l.codigo = ? and l.custo_unitario = 99999999999999999.99 and l.saldo_atual = 2147483647
+                    and l.fabricacao = date '2026-12-01' and l.validade = date '2027-01-01'
+                    and m.tipo = 'ENTRADA' and m.delta_quantidade = l.saldo_atual
+                """, Integer.class, produto, conta.empresa(), conta.usuario(), "INICIAL-" + produto)).isEqualTo(1);
+    }
+
+    @Test
+    void bloco05b2aCadastroConcorrenteEChavesIsoladasPorEmpresaEOperador() throws Exception {
+        var a = criarEmpresa();
+        var b = criarEmpresa();
+        var segundoAdmin = criarConta(a.empresa(), Perfil.ADMIN);
+        String chave = "chave-compartilhada";
+        String cadastro = """
+                {"sku":"MESMO-SKU","nome":"Produto sintético","precoVenda":12,"perecivel":false,
+                 "estoqueInicial":{"quantidade":2,"custoUnitario":0,"codigoLote":" LOTE-INICIAL "}}
+                """;
+        var largada = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var primeira = executor.submit(() -> {
+                assertThat(largada.await(10, TimeUnit.SECONDS)).isTrue();
+                return negocio(a, "/produtos", chave, cadastro);
+            });
+            var segunda = executor.submit(() -> {
+                assertThat(largada.await(10, TimeUnit.SECONDS)).isTrue();
+                return negocio(a, "/produtos", chave, cadastro);
+            });
+            largada.countDown();
+            var r1 = primeira.get(20, TimeUnit.SECONDS);
+            var r2 = segunda.get(20, TimeUnit.SECONDS);
+            assertThat(List.of(r1.andReturn().getResponse().getStatus(), r2.andReturn().getResponse().getStatus()))
+                    .containsExactlyInAnyOrder(200, 201);
+            assertThat(id(r1)).isEqualTo(id(r2));
+            UUID produtoA = id(r1);
+            UUID produtoB = id(negocio(b, "/produtos", chave, cadastro).andExpect(status().isCreated()));
+            assertThat(produtoB).isNotEqualTo(produtoA);
+            enviar(b, get(API + "/produtos/{id}", produtoA)).andExpect(status().isNotFound());
+            enviar(b, get(API + "/estoque/lotes").param("produto", produtoA.toString()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+            enviar(b, get(API + "/estoque/lotes").param("produto", produtoB.toString()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].codigo").value("LOTE-INICIAL"));
+        }
+        negocio(segundoAdmin, "/produtos", chave, cadastro.replace("MESMO-SKU", "SEGUNDO-SKU"))
+                .andExpect(status().isCreated());
+        for (String tabela : List.of("produto", "lote", "mov_estoque")) {
+            assertThat(total(a, tabela)).isEqualTo(2);
+            assertThat(total(b, tabela)).isEqualTo(1);
+        }
     }
 
     private ResultActions preparar(Conta a, String chave, String corpo) throws Exception {

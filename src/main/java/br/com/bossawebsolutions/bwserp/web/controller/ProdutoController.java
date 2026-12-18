@@ -4,18 +4,20 @@ import br.com.bossawebsolutions.bwserp.application.dto.Pagina;
 import br.com.bossawebsolutions.bwserp.application.dto.ProdutoDto;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
 import br.com.bossawebsolutions.bwserp.application.service.ProdutoService;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import jakarta.validation.Valid;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -42,9 +44,14 @@ public class ProdutoController {
     }
 
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public ProdutoDto.View criar(@AuthenticationPrincipal Operador op, @Valid @RequestBody ProdutoDto.Criar d) {
-        return service.criar(op, d);
+    @ApiResponse(responseCode = "201", description = "Produto cadastrado", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "200", description = "Produto de cadastro repetido", useReturnTypeSchema = true)
+    public ResponseEntity<ProdutoDto.View> criar(@AuthenticationPrincipal Operador op,
+            @Parameter(description = "Obrigatória quando estoqueInicial for informado")
+            @RequestHeader(name = "Idempotency-Key", required = false) String chave,
+            @Valid @RequestBody ProdutoDto.Criar d) {
+        var resultado = service.criar(op, chave, d);
+        return ResponseEntity.status(resultado.repetido() ? 200 : 201).body(resultado.valor());
     }
 
     @PatchMapping("/{id}")

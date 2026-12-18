@@ -45,10 +45,10 @@ class PostgresFlywayIT extends PostgresIntegrationTestSupport {
 
     @Test
     void migrationsAplicamNoBancoVazioReiniciamSemReaplicarEProibemClean() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("11");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("12");
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class))
-                .isEqualTo(11);
+                .isEqualTo(12);
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         assertThat(environment.getProperty("spring.flyway.clean-disabled", Boolean.class)).isTrue();
         assertThat(environment.getProperty("spring.jpa.open-in-view", Boolean.class)).isFalse();
@@ -229,8 +229,19 @@ class PostgresFlywayIT extends PostgresIntegrationTestSupport {
                     insert into tentativa_checkout (id, assinatura_id, chave_idempotencia, estado)
                     select ?, id, 'checkout-sintetico-v9', 'INCERTA' from assinatura where empresa_id = ?
                     """, tentativaV9, pendenteV5);
-            assertThat(configurarFlyway(url).load().migrate().migrations)
+            assertThat(configurarFlyway(url).target("11").load().migrate().migrations)
                     .extracting(migracao -> migracao.version).containsExactly("10", "11");
+            legado.update("""
+                    insert into venda (id, empresa_id, created_at, updated_at, usuario_id, cliente_id, data_venda,
+                        canal, status, valor_total, chave_idempotencia, payload_hash, version)
+                    select ?, empresa_id, created_at, updated_at, usuario_id, cliente_id, data_venda,
+                        'PORTA_A_PORTA', status, valor_total, 'v-legada-porta', payload_hash, version
+                    from venda where id = ?
+                    """, UUID.randomUUID(), venda);
+            String vendasV11 = assinatura(legado, "venda");
+            assertThat(configurarFlyway(url).load().migrate().migrations)
+                    .extracting(migracao -> migracao.version).containsExactly("12");
+            assertThat(assinatura(legado, "venda")).isEqualTo(vendasV11);
             assertThat(legado.queryForObject("select count(*) from manifestacao_juridica", Long.class)).isZero();
             assertThat(legado.queryForObject("select modo_checkout from tentativa_checkout where id = ?",
                     String.class, tentativaV9)).isEqualTo("HOSPEDADO");

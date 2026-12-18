@@ -578,14 +578,16 @@ class SegurancaMvcTest {
                 .andExpect(status().isBadRequest());
     }
 
-    @Test
-    void criacaoERepeticaoTemStatusDistintos() throws Exception {
+    @ParameterizedTest
+    @EnumSource(Canal.class)
+    void criacaoERepeticaoTemStatusDistintos(Canal canal) throws Exception {
         var t = token(Perfil.VENDEDOR);
         var view = vendaSintetica();
         when(operacoes.executar(any(), eq("v1"), any(), eq(VendaDto.View.class))).thenReturn(new Resultado<>(view, false))
                 .thenReturn(new Resultado<>(view, true));
-        String body = "{\"clienteId\":\"" + view.clienteId() + "\",\"canal\":\"VENDA_DIRETA\",\"itens\":[{\"produtoId\":\"" + view.itens()
-                .getFirst().produtoId() + "\",\"quantidade\":1,\"precoEsperado\":6.25}]}";
+        String body = """
+                {"clienteId":"%s","canal":"%s","itens":[{"produtoId":"%s","quantidade":1,"precoEsperado":6.25}]}
+                """.formatted(view.clienteId(), canal.name(), view.itens().getFirst().produtoId());
         mvc.perform(post("/api/v1/vendas").header("Authorization", "Bearer " + t).header("Idempotency-Key", "v1")
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(view.id().toString())).andExpect(jsonPath("$.valorTotal").value(6.25))
@@ -594,6 +596,16 @@ class SegurancaMvcTest {
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(view.id().toString()))
                 .andExpect(jsonPath("$.financeiro.saldoAReceber").value(6.25));
+        var intencao = ArgumentCaptor.forClass(OperacaoDto.Intencao.class);
+        verify(operacoes, times(2)).executar(any(), eq("v1"), intencao.capture(), eq(VendaDto.View.class));
+        assertThat(intencao.getAllValues()).allSatisfy(d ->
+                assertThat(((OperacaoDto.Confirmar) d).dados().canal()).isEqualTo(canal));
+
+        when(vendas.listar(any(), isNull(), isNull(), eq(canal), isNull(), isNull(), eq(0), eq(20)))
+                .thenReturn(new Pagina<>(List.of(), 0, 0, 0, 20));
+        mvc.perform(get("/api/v1/vendas").header("Authorization", "Bearer " + t).param("canal", canal.name()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        verify(vendas).listar(any(), isNull(), isNull(), eq(canal), isNull(), isNull(), eq(0), eq(20));
     }
 
     @Test
@@ -678,16 +690,62 @@ class SegurancaMvcTest {
         UUID produtoId = UUID.randomUUID();
         var resposta = new ProdutoDto.View(produtoId, "AUD-01", "Sintético", null, 250, new BigDecimal("1.25"), false,
                 true);
-        when(produtos.criar(any(), any())).thenReturn(resposta);
+        when(produtos.criar(any(), eq(null), any())).thenReturn(new Resultado<>(resposta, false));
         mvc.perform(post("/api/v1/produtos").header("Authorization", "Bearer " + token(Perfil.ADMIN))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"sku\":\"AUD-01\",\"nome\":\"Sintético\",\"pesoGramas\":250,\"precoVenda\":1.25,\"perecivel\":false}"))
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(produtoId.toString()))
                 .andExpect(jsonPath("$.precoVenda").value(1.25)).andExpect(jsonPath("$.pesoGramas").value(250));
         var captor = ArgumentCaptor.forClass(ProdutoDto.Criar.class);
-        verify(produtos).criar(any(), captor.capture());
+        verify(produtos).criar(any(), eq(null), captor.capture());
         assertThat(captor.getValue().precoVenda()).isEqualByComparingTo("1.25");
         assertThat(captor.getValue().pesoGramas()).isEqualTo(250);
+    }
+
+    @Test
+    void contratoCadastroComEstoqueInicialValidaCamposEEncaminhaChave() throws Exception {
+        String base = """
+                {"sku":"SINTETICO","nome":"Sintético","precoVenda":2,"perecivel":false,"estoqueInicial":%s}
+                """;
+        String auth = "Bearer " + token(Perfil.ADMIN);
+        for (String estoqueInicial : List.of("{}", "{\"quantidade\":1.5,\"custoUnitario\":0}",
+                "{\"quantidade\":2147483648,\"custoUnitario\":0}", "{\"quantidade\":1,\"custoUnitario\":1.001}")) {
+            mvc.perform(post("/api/v1/produtos").header("Authorization", auth)
+                    .header("Idempotency-Key", "cadastro-mvc").contentType(MediaType.APPLICATION_JSON)
+                    .content(base.formatted(estoqueInicial))).andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(produtos);
+
+        var produto = new ProdutoDto.View(UUID.randomUUID(), "SINTETICO", "Sintético", null, null,
+                new BigDecimal("2.00"), false, true);
+        when(produtos.criar(any(), eq("cadastro-mvc"), any())).thenReturn(new Resultado<>(produto, true));
+        mvc.perform(post("/api/v1/produtos").header("Authorization", auth)
+                .header("Idempotency-Key", "cadastro-mvc").contentType(MediaType.APPLICATION_JSON)
+                .content(base.formatted("{\"quantidade\":2147483647,\"custoUnitario\":99999999999999999.99}")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(produto.id().toString()));
+        var captor = ArgumentCaptor.forClass(ProdutoDto.Criar.class);
+        verify(produtos).criar(any(), eq("cadastro-mvc"), captor.capture());
+        assertThat(captor.getValue().estoqueInicial().quantidade()).isEqualTo(Integer.MAX_VALUE);
+        assertThat(captor.getValue().estoqueInicial().custoUnitario()).isEqualByComparingTo("99999999999999999.99");
+
+        mvc.perform(patch("/api/v1/produtos/{id}", produto.id()).header("Authorization", auth)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"estoqueInicial\":{\"quantidade\":1,\"custoUnitario\":0}}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void openApiDocumentaCanaisECadastroComEstoqueInicial() throws Exception {
+        mvc.perform(get("/v3/api-docs").header("Authorization", "Bearer " + token(Perfil.ADMIN)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.schemas.VendaCriar.properties.canal.enum",
+                        containsInAnyOrder("VENDA_DIRETA", "PORTA_A_PORTA", "LOJA_FISICA",
+                                "WHATSAPP", "REDES_SOCIAIS", "LOJA_VIRTUAL", "MARKETPLACE", "TELEFONE", "OUTROS")))
+                .andExpect(jsonPath("$.components.schemas.ProdutoCriar.properties.estoqueInicial").exists())
+                .andExpect(jsonPath("$.components.schemas.ProdutoEstoqueInicial.required",
+                        containsInAnyOrder("quantidade", "custoUnitario")))
+                .andExpect(jsonPath("$.paths['/api/v1/produtos'].post.responses['200']").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/produtos'].post.parameters[?(@.name == 'Idempotency-Key')]").exists());
     }
 
     private UsuariosDto.UsuarioView usuarioSintetico() {

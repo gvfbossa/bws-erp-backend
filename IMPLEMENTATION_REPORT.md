@@ -1293,3 +1293,13 @@ final direcionado passou com 32 testes. O ensaio SQL em PostgreSQL 16.8 foi
 complementar, e a homologação PostgreSQL 17 ficou bloqueada pelo acesso ao
 Docker. Pendências legais, operacionais e de frontend estão registradas.
 [Relatório do Bloco 04B](RELATORIO_FASE_06_BLOCO_04B.md)
+
+## Fase 06 — Bloco 05B.2A — Gerencie+Fácil
+
+A V12 amplia os canais e registra chaves de cadastro de produto por empresa
+e autor. O cadastro com estoque inicial exige a chave e reutiliza a entrada
+de estoque na transação do produto. O replay devolve a representação atual
+do produto. O build limpo passou com 28 testes selecionados e o ensaio SQL
+descartável em PostgreSQL 16.8 aprovou as constraints exercitadas. A
+homologação com PostgreSQL 17 permanece pendente pelo bloqueio do socket Docker.
+[Relatório do Bloco 05B.2A](RELATORIO_FASE_06_BLOCO_05B_2A.md)

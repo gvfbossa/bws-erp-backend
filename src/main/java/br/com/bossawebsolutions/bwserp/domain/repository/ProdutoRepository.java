@@ -16,6 +16,8 @@ public interface ProdutoRepository extends JpaRepository<Produto, UUID>, JpaSpec
 
     Optional<Produto> findByIdAndEmpresaId(UUID id, UUID empresaId);
 
+    Optional<Produto> findByEmpresaIdAndCreatedByAndChaveCadastro(UUID empresaId, UUID autor, String chaveCadastro);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Produto p where p.id=:id and p.empresaId=:empresaId")
     Optional<Produto> bloquear(UUID id, UUID empresaId);

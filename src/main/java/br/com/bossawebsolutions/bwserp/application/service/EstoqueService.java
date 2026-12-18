@@ -18,6 +18,7 @@ import br.com.bossawebsolutions.bwserp.domain.enums.Movimento;
 import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
 import br.com.bossawebsolutions.bwserp.domain.repository.LoteRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.MovEstoqueRepository;
+import br.com.bossawebsolutions.bwserp.domain.repository.ProdutoRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.projection.SaldoProjection;
 import br.com.bossawebsolutions.bwserp.domain.support.Valores;
 import java.time.Clock;
@@ -46,15 +47,19 @@ public class EstoqueService {
 
     private final MovEstoqueRepository movimentos;
 
-    private final ProdutoService produtos;
+    private final ProdutoRepository produtos;
 
     private final Clock clock;
 
-    public EstoqueService(LoteRepository lotes, MovEstoqueRepository movimentos, ProdutoService produtos, Clock clock) {
+    public EstoqueService(LoteRepository lotes, MovEstoqueRepository movimentos, ProdutoRepository produtos, Clock clock) {
         this.lotes = lotes;
         this.movimentos = movimentos;
         this.produtos = produtos;
         this.clock = clock;
+    }
+
+    private Produto bloquearProduto(Operador op, UUID id) {
+        return produtos.bloquear(id, op.empresaId()).orElseThrow(RegraException::ausente);
     }
 
     public LocalDate hoje() {
@@ -86,7 +91,7 @@ public class EstoqueService {
 
     private MovEstoque registrarEntrada(Operador op, Entrada d, String nomeOperador) {
         op.exigirAdmin();
-        var p = produtos.bloquear(op, d.produtoId());
+        var p = bloquearProduto(op, d.produtoId());
         if (!p.isAtivo()) {
             throw RegraException.conflito("PRODUTO_INATIVO", "Produto inativo.");
         }
@@ -132,7 +137,7 @@ public class EstoqueService {
                     "Informe motivo, delta não zero e tipo AJUSTE ou PERDA negativa.");
         }
         var produtoId = lotes.produtoId(d.loteId(), op.empresaId()).orElseThrow(RegraException::ausente);
-        produtos.bloquear(op, produtoId);
+        bloquearProduto(op, produtoId);
         var l = lotes.bloquear(d.loteId(), op.empresaId()).orElseThrow(RegraException::ausente);
         return mover(l, d.deltaQuantidade(), d.tipo(), d.motivo().strip(), null, op, nomeOperador);
     }
@@ -147,7 +152,7 @@ public class EstoqueService {
         var ids = pedidos.keySet().stream().sorted().toList();
         var produtosBloqueados = new HashMap<UUID, Produto>();
         for (var id : ids) {
-            var p = produtos.bloquear(op, id);
+            var p = bloquearProduto(op, id);
             if (!p.isAtivo()) {
                 throw RegraException.conflito("PRODUTO_INATIVO", "Produto inativo.");
             }
@@ -223,7 +228,7 @@ public class EstoqueService {
         for (var i : itens) {
             refs.put(i.loteId(), lotes.produtoId(i.loteId(), op.empresaId()).orElseThrow(RegraException::ausente));
         }
-        refs.values().stream().distinct().sorted().forEach(id -> produtos.bloquear(op, id));
+        refs.values().stream().distinct().sorted().forEach(id -> bloquearProduto(op, id));
         var bloqueados = new HashMap<UUID, Lote>();
         refs.keySet().stream().sorted().forEach(id -> bloqueados.put(id,
                 lotes.bloquear(id, op.empresaId()).orElseThrow(RegraException::ausente)));

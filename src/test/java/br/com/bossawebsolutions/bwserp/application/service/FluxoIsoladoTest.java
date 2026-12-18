@@ -47,6 +47,7 @@ import org.mapstruct.factory.Mappers;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Integra serviços reais; apenas repositories e gerenciador transacional são mocks.
@@ -71,7 +72,6 @@ class FluxoIsoladoTest {
                 Mappers.getMapper(UsuarioMapper.class),
                 mock(SessaoRepository.class), clock);
         var produtoRepo = mock(ProdutoRepository.class);
-        var produtos = new ProdutoService(produtoRepo, Mappers.getMapper(ProdutoMapper.class));
         var produto = EntidadesFixture.produto(true);
         when(produtoRepo.bloquear(produto.getId(), ID_INICIAL)).thenReturn(Optional.of(produto));
         var clienteRepo = mock(ClienteRepository.class);
@@ -80,7 +80,9 @@ class FluxoIsoladoTest {
         when(clienteRepo.findByIdAndEmpresaId(cliente.getId(), ID_INICIAL)).thenReturn(Optional.of(cliente));
         var loteRepo = mock(LoteRepository.class);
         var movimentoRepo = mock(MovEstoqueRepository.class);
-        var estoque = new EstoqueService(loteRepo, movimentoRepo, produtos, clock);
+        var estoque = new EstoqueService(loteRepo, movimentoRepo, produtoRepo, clock);
+        var produtos = new ProdutoService(produtoRepo, Mappers.getMapper(ProdutoMapper.class), estoque, usuarios,
+                JsonMapper.builder().build());
         var a = new Lote(produto, "A", null, LocalDate.of(2026, 11, 28), new BigDecimal("2.00"), admin.id());
         var b = new Lote(produto, "B", null, LocalDate.of(2026, 12, 1), new BigDecimal("3.00"), admin.id());
         when(loteRepo.bloquearProduto(produto.getId(), ID_INICIAL)).thenReturn(List.of(b, a));

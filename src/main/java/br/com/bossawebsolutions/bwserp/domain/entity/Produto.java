@@ -11,7 +11,11 @@ import java.util.Locale;
 import java.util.UUID;
 
 @Entity
-@Table(name = "produto", uniqueConstraints = @UniqueConstraint(name = "uk_produto_sku", columnNames = { "empresa_id", "sku" }))
+@Table(name = "produto", uniqueConstraints = {
+        @UniqueConstraint(name = "uk_produto_sku", columnNames = {"empresa_id", "sku"}),
+        @UniqueConstraint(name = "uk_produto_cadastro_chave",
+                columnNames = {"empresa_id", "created_by", "chave_cadastro"})
+})
 public class Produto extends RegistroEmpresa {
 
     @Column(nullable = false, length = 64)
@@ -34,12 +38,25 @@ public class Produto extends RegistroEmpresa {
     @Column(nullable = false)
     private boolean ativo = true;
 
+    @Column(length = 100, updatable = false)
+    private String chaveCadastro;
+
+    @Column(length = 64, updatable = false)
+    private String cadastroHash;
+
     protected Produto() {
     }
 
     public Produto(UUID empresaId, String sku, String nome, String descricao, Integer pesoGramas, BigDecimal precoVenda,
             boolean perecivel, UUID autor) {
+        this(empresaId, sku, nome, descricao, pesoGramas, precoVenda, perecivel, autor, null, null);
+    }
+
+    public Produto(UUID empresaId, String sku, String nome, String descricao, Integer pesoGramas, BigDecimal precoVenda,
+            boolean perecivel, UUID autor, String chaveCadastro, String cadastroHash) {
         super(empresaId);
+        this.chaveCadastro = chaveCadastro;
+        this.cadastroHash = cadastroHash;
         this.sku = sku.strip().toUpperCase(Locale.ROOT);
         this.nome = nome.strip();
         this.descricao = descricao;
@@ -47,6 +64,10 @@ public class Produto extends RegistroEmpresa {
         this.precoVenda = Valores.dinheiro(precoVenda, false);
         this.perecivel = perecivel;
         auditar(autor);
+    }
+
+    public String getCadastroHash() {
+        return cadastroHash;
     }
 
     public String getSku() {

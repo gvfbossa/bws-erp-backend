@@ -16,6 +16,7 @@ import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
 import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
 import br.com.bossawebsolutions.bwserp.domain.repository.LoteRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.MovEstoqueRepository;
+import br.com.bossawebsolutions.bwserp.domain.repository.ProdutoRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.projection.SaldoProjection;
 import br.com.bossawebsolutions.bwserp.domain.support.EntidadesFixture;
 import java.math.BigDecimal;
@@ -38,7 +39,7 @@ class EstoqueServiceTest {
 
     MovEstoqueRepository movimentos = mock(MovEstoqueRepository.class);
 
-    ProdutoService produtos = mock(ProdutoService.class);
+    ProdutoRepository produtos = mock(ProdutoRepository.class);
 
     Clock clock = Clock.fixed(Instant.parse("2026-11-27T02:00:00Z"), ZoneOffset.UTC);
 
@@ -51,7 +52,7 @@ class EstoqueServiceTest {
     @BeforeEach
     void setup() {
         p = EntidadesFixture.produto(true);
-        when(produtos.bloquear(admin, p.getId())).thenReturn(p);
+        when(produtos.bloquear(p.getId(), admin.empresaId())).thenReturn(Optional.of(p));
         when(lotes.save(any())).thenAnswer(i -> i.getArgument(0));
     }
 
