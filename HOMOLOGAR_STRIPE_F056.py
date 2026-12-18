@@ -28,7 +28,7 @@ BACKEND = Path(__file__).resolve().parent
 FRONTEND = (BACKEND / "../../frontend/bws-erp").resolve()
 ORIGEM = "https://127.0.0.1:4303"
 RETORNO_ELEMENTS = "/assinatura/contratacao/retorno"
-MODOS_CATALOGO_SINTETICO = ("integrado-simulado", "sandbox-autorizado")
+MODOS_CATALOGO_SINTETICO = ("integrado-simulado", "sandbox-autorizado", "local")
 ARQUIVOS_08D = BACKEND / "homologacao-f058d"
 CHAVE_PUBLICAVEL = "BWSERP_STRIPE_CHAVE_PUBLICAVEL"
 META_PUBLICAVEL = '<meta name="bws-stripe-publishable-key" content="" />'
@@ -319,6 +319,19 @@ def servir(modo, stripe, execucao, runtime, env, continuar, diagnostico_202):
     )
     if modo in MODOS_CATALOGO_SINTETICO:
         backend_env["BWSERP_JURIDICO_DOCUMENTOS_SINTETICOS"] = "true"
+    if modo == "local" and os.environ.get("BWSERP_SMTP_HOST"):
+        smtp_chaves = (
+            "BWSERP_SMTP_HOST",
+            "BWSERP_SMTP_PORTA",
+            "BWSERP_SMTP_USUARIO",
+            "BWSERP_SMTP_SENHA",
+            "BWSERP_SMTP_REMETENTE",
+            "BWSERP_RECUPERACAO_URL_PUBLICA",
+        )
+        if not all(os.environ.get(k) for k in smtp_chaves):
+            raise RuntimeError("Configuracao SMTP incompleta.")
+        backend_env.update({k: os.environ[k] for k in smtp_chaves})
+        print("SMTP de homologacao habilitado.", flush=True)
     contas = {}
     for papel in ("admin", "super_admin_1", "super_admin_2"):
         email = f"{papel.replace('_', '-')}-056@example.invalid"

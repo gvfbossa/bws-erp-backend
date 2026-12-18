@@ -71,7 +71,7 @@ public class EmailRecuperacao {
         var mensagem = new MimeMessage(session);
         mensagem.setFrom(remetente);
         mensagem.setRecipient(Message.RecipientType.TO, new InternetAddress(destinatario, true));
-        mensagem.setSubject("BWS ERP — recuperação de senha", "UTF-8");
+        mensagem.setSubject("Gerencie+Fácil — recuperação de senha", "UTF-8");
         mensagem.setText("Use o link abaixo para redefinir sua senha em até 30 minutos. "
                 + "Se você não solicitou a alteração, ignore esta mensagem.\n\n"
                 + urlPublica.toASCIIString() + "#token=" + token, "UTF-8");
