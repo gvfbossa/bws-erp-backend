@@ -45,10 +45,10 @@ class PostgresFlywayIT extends PostgresIntegrationTestSupport {
 
     @Test
     void migrationsAplicamNoBancoVazioReiniciamSemReaplicarEProibemClean() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("12");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("13");
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class))
-                .isEqualTo(12);
+                .isEqualTo(13);
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         assertThat(environment.getProperty("spring.flyway.clean-disabled", Boolean.class)).isTrue();
         assertThat(environment.getProperty("spring.jpa.open-in-view", Boolean.class)).isFalse();
@@ -240,7 +240,7 @@ class PostgresFlywayIT extends PostgresIntegrationTestSupport {
                     """, UUID.randomUUID(), venda);
             String vendasV11 = assinatura(legado, "venda");
             assertThat(configurarFlyway(url).load().migrate().migrations)
-                    .extracting(migracao -> migracao.version).containsExactly("12");
+                    .extracting(migracao -> migracao.version).containsExactly("12", "13");
             assertThat(assinatura(legado, "venda")).isEqualTo(vendasV11);
             assertThat(legado.queryForObject("select count(*) from manifestacao_juridica", Long.class)).isZero();
             assertThat(legado.queryForObject("select modo_checkout from tentativa_checkout where id = ?",
@@ -278,6 +278,45 @@ class PostgresFlywayIT extends PostgresIntegrationTestSupport {
                         .isInstanceOf(AutenticacaoException.class);
                 assertThat(legado.queryForObject("select count(*) from usuario", Integer.class)).isEqualTo(2);
             }
+        } finally {
+            removerBanco(database);
+        }
+    }
+
+    @Test
+    void v13VinculaSomenteTitularesInequivocosSemDependerDoPerfilAdmin() throws Exception {
+        String database = criarBancoIndependente();
+        try {
+            String url = urlDoBanco(database);
+            configurarFlyway(url).target("12").load().migrate();
+            var legado = jdbc(url);
+            UUID pendenteV5 = UUID.randomUUID();
+            UUID ativaV6 = UUID.randomUUID();
+            legado.update("""
+                    insert into empresa (id, created_at, updated_at, nome, ativo, ativacao_pendente)
+                    values (?, now(), now(), 'Cadastro inequívoco', false, true),
+                        (?, now(), now(), 'Cadastro ambíguo', true, false)
+                    """, pendenteV5, ativaV6);
+            legado.update("""
+                    update empresa set cep = '01000000', logradouro = 'Rua Sintética', numero = '1',
+                        bairro = 'Bairro', cidade = 'Cidade', uf = 'SP' where id in (?, ?)
+                    """, pendenteV5, ativaV6);
+            legado.update("""
+                    insert into usuario (id, empresa_id, created_at, updated_at, nome, email, senha_hash,
+                        perfil, ativo, cpf, telefone)
+                    values (?, ?, now(), now(), 'Responsável inequívoco', 'responsavel-v6@example.invalid',
+                        'hash-sintetico', 'VENDEDOR', true, '01234567890', '11900000000'),
+                        (?, ?, now(), now(), 'Candidato A', 'candidato-a-v6@example.invalid',
+                        'hash-sintetico', 'ADMIN', true, '10987654357', '11900000000'),
+                        (?, ?, now(), now(), 'Candidato B', 'candidato-b-v6@example.invalid',
+                        'hash-sintetico', 'ADMIN', false, '12345678909', '11900000000')
+                    """, UUID.randomUUID(), pendenteV5, UUID.randomUUID(), ativaV6, UUID.randomUUID(), ativaV6);
+            assertThat(configurarFlyway(url).load().migrate().migrations)
+                    .extracting(migracao -> migracao.version).containsExactly("13");
+            assertThat(legado.queryForList("select empresa_id from usuario where titular_contratacao", UUID.class))
+                    .containsExactly(pendenteV5);
+            assertThat(legado.queryForObject("select perfil from usuario where titular_contratacao", String.class))
+                    .isEqualTo("VENDEDOR");
         } finally {
             removerBanco(database);
         }

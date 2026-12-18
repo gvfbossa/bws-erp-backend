@@ -1312,3 +1312,16 @@ do produto. O build limpo passou com 28 testes selecionados e o ensaio SQL
 descartável em PostgreSQL 16.8 aprovou as constraints exercitadas. A
 homologação com PostgreSQL 17 permanece pendente pelo bloqueio do socket Docker.
 [Relatório do Bloco 05B.2A](RELATORIO_FASE_06_BLOCO_05B_2A.md)
+
+## Fase 06 — Bloco 05B.6A — Minha conta
+
+A V13 vincula o titular ao cadastro público original e preserva a ausência
+de titular quando a evidência histórica é insuficiente. A conversão PF para
+PJ ocorre na mesma empresa. O CPF do responsável permanece no usuário.
+A auditoria cadastral guarda apenas empresa, autor, operação e momento.
+O build limpo passou 29 testes direcionados. A V13 foi exercitada em
+PostgreSQL 16.8 descartável. A homologação PostgreSQL 17 informada registrou
+quatro aprovações e um erro causado pela inversão dos UUIDs da fixture de
+produto. A chamada foi corrigida e o vínculo verificado em PostgreSQL 16.8.
+A reexecução PostgreSQL 17 segue pendente pelo bloqueio do socket Docker.
+[Relatório do bloco](RELATORIO_FASE_06_BLOCO_05B_6A.md)

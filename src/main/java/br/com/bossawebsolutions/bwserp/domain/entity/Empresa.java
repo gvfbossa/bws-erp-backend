@@ -1,5 +1,7 @@
 package br.com.bossawebsolutions.bwserp.domain.entity;
 
+import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
+import br.com.bossawebsolutions.bwserp.domain.support.DocumentosCadastrais;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embedded;
@@ -84,6 +86,24 @@ public class Empresa extends Registro {
 
     public boolean isAtivacaoPendente() {
         return ativacaoPendente;
+    }
+
+    public void atualizarEndereco(EnderecoCadastral endereco, UUID titularId) {
+        this.enderecoCadastral = Objects.requireNonNull(endereco);
+        auditarAtualizacao(titularId);
+    }
+
+    public void converterParaPj(String razaoSocial, String cnpj, UUID titularId) {
+        if (this.cnpj != null) {
+            throw RegraException.conflito("EMPRESA_JA_PJ", "A empresa já possui cadastro PJ.");
+        }
+        if (razaoSocial == null || razaoSocial.isBlank() || razaoSocial.strip().length() > 160) {
+            throw RegraException.validacao("RAZAO_SOCIAL_INVALIDA", "Informe a razão social com até 160 caracteres.");
+        }
+        this.cnpj = DocumentosCadastrais.cnpj(cnpj);
+        this.razaoSocial = razaoSocial.strip();
+        this.nome = this.razaoSocial;
+        auditarAtualizacao(titularId);
     }
 
     @JsonIgnore

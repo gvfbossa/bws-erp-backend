@@ -60,6 +60,26 @@ public class EnderecoCadastral {
         return cep;
     }
 
+    public String getLogradouro() {
+        return logradouro;
+    }
+
+    public String getNumero() {
+        return numero;
+    }
+
+    public String getComplemento() {
+        return complemento;
+    }
+
+    public String getBairro() {
+        return bairro;
+    }
+
+    public String getCidade() {
+        return cidade;
+    }
+
     public String getUf() {
         return uf;
     }

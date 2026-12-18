@@ -69,6 +69,7 @@ class CadastroEmpresaServiceTest {
         assertThat(usuario.getValue().getEmpresaId()).isEqualTo(empresa.getValue().getId());
         assertThat(usuario.getValue().getEmail()).isEqualTo(EMAIL);
         assertThat(usuario.getValue().getPerfil()).isEqualTo(Perfil.ADMIN);
+        assertThat(usuario.getValue().isTitularContratacao()).isTrue();
         assertThat(usuario.getValue().getCpf()).isEqualTo("01234567890");
         assertThat(usuario.getValue().getTelefone()).isEqualTo("11900000000");
         assertThat(encoder.matches(SENHA, usuario.getValue().getSenhaHash())).isTrue();

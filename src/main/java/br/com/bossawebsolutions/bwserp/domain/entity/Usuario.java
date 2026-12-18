@@ -31,6 +31,9 @@ public class Usuario extends RegistroEmpresa {
     @Column(length = 11)
     private String telefone;
 
+    @Column(nullable = false, updatable = false)
+    private boolean titularContratacao;
+
     @JsonIgnore
     @Column(name = "senha_hash", nullable = false, length = 100)
     private String senhaHash;
@@ -74,6 +77,7 @@ public class Usuario extends RegistroEmpresa {
         var usuario = new Usuario(empresaId, nome, email, senhaHash, Perfil.ADMIN, null);
         usuario.cpf = Objects.requireNonNull(cpf);
         usuario.telefone = Objects.requireNonNull(telefone);
+        usuario.titularContratacao = true;
         return usuario;
     }
 
@@ -108,6 +112,27 @@ public class Usuario extends RegistroEmpresa {
         return ativo;
     }
 
+    @JsonIgnore
+    public boolean isTitularContratacao() {
+        return titularContratacao;
+    }
+
+    public void atualizarDadosPessoais(String nome, String telefone) {
+        if (perfil == Perfil.SUPER_ADMIN) {
+            throw RegraException.proibido();
+        }
+        if (nome == null && telefone == null) {
+            throw RegraException.validacao("DADOS_PESSOAIS_OBRIGATORIOS", "Informe nome ou telefone.");
+        }
+        if (nome != null) {
+            atualizarNome(nome);
+        }
+        if (telefone != null) {
+            this.telefone = telefone;
+        }
+        auditarAtualizacao(getId());
+    }
+
     public void redefinirSenha(String senhaHash) {
         this.senhaHash = senhaHash;
         auditarAtualizacao(getId());
@@ -117,11 +142,13 @@ public class Usuario extends RegistroEmpresa {
         if (this.perfil == Perfil.SUPER_ADMIN || perfil == Perfil.SUPER_ADMIN) {
             throw RegraException.proibido();
         }
+        boolean alterandoNome = nome != null && !this.nome.equals(nome.strip());
+        if (titularContratacao && (Boolean.FALSE.equals(ativo) || (perfil != null && perfil != this.perfil)
+                || alterandoNome)) {
+            throw RegraException.proibido();
+        }
         if (nome != null) {
-            if (nome.isBlank()) {
-                throw RegraException.validacao("NOME_INVALIDO", "Informe o nome.");
-            }
-            this.nome = nome.strip();
+            atualizarNome(nome);
         }
         if (perfil != null) {
             this.perfil = perfil;
@@ -130,5 +157,16 @@ public class Usuario extends RegistroEmpresa {
             this.ativo = ativo;
         }
         auditar(autor);
+    }
+
+    private void atualizarNome(String nome) {
+        String normalizado = nome.strip();
+        if (normalizado.isEmpty()) {
+            throw RegraException.validacao("NOME_INVALIDO", "Informe o nome.");
+        }
+        if (normalizado.length() > 120) {
+            throw RegraException.validacao("NOME_INVALIDO", "Informe um nome com até 120 caracteres.");
+        }
+        this.nome = normalizado;
     }
 }

@@ -32,6 +32,7 @@ import br.com.bossawebsolutions.bwserp.application.service.CheckoutService;
 import br.com.bossawebsolutions.bwserp.application.service.ClienteService;
 import br.com.bossawebsolutions.bwserp.application.service.DashboardService;
 import br.com.bossawebsolutions.bwserp.application.service.EstoqueService;
+import br.com.bossawebsolutions.bwserp.application.service.MinhaContaService;
 import br.com.bossawebsolutions.bwserp.application.service.OperacaoService;
 import br.com.bossawebsolutions.bwserp.application.service.PlataformaService;
 import br.com.bossawebsolutions.bwserp.application.service.ProdutoService;
@@ -107,7 +108,7 @@ import tools.jackson.databind.node.ObjectNode;
         FinanceiroController.class,
         OperacaoController.class, ContaPublicaController.class, AssinaturaController.class, PlataformaController.class,
         CobrancaController.class, ContratacaoController.class, DocumentosJuridicosController.class,
-        StripeWebhookController.class })
+        StripeWebhookController.class, MinhaContaController.class })
 @Import({ AuthCookieFilter.class, SegurancaConfig.class, LoginLimiter.class, ContaPublicaLimiter.class, Erros.class,
         ErrosSeguranca.class, OpenApiConfig.class, JsonConfig.class })
 @ImportAutoConfiguration({ SpringDocConfiguration.class, SpringDocWebMvcConfiguration.class,
@@ -118,7 +119,7 @@ import tools.jackson.databind.node.ObjectNode;
 @MockitoBean(types = { UsuarioService.class, AuthService.class, ProdutoService.class, ClienteService.class,
         EstoqueService.class, VendaService.class, DashboardService.class, OperacaoService.class,
         CadastroEmpresaService.class, RecuperacaoSenhaService.class, PlataformaService.class, DocumentosJuridicosService.class,
-        CheckoutService.class, WebhookStripeService.class })
+        CheckoutService.class, WebhookStripeService.class, MinhaContaService.class })
 class SegurancaMvcTest {
 
     private final AuthCookieFilter cookies;
@@ -192,6 +193,27 @@ class SegurancaMvcTest {
     }
 
     @Test
+    void minhaContaExigeBearerCompletoERejeitaCamposForaDoContrato() throws Exception {
+        String rota = MinhaContaController.ROTA;
+        mvc.perform(get(rota)).andExpect(status().isUnauthorized())
+                .andExpect(header().string("Cache-Control", "no-store"));
+        String bearer = "Bearer " + token(Perfil.VENDEDOR);
+        mvc.perform(get(rota).header("Authorization", bearer))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+        for (String campo : List.of("cpf", "email", "perfil", "titularContratacao", "empresaId")) {
+            mvc.perform(patch(rota).header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"nome\":\"Sintético\",\"" + campo + "\":\"alterado\"}"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("REQUISICAO_INVALIDA"));
+        }
+        mvc.perform(post(rota + "/senha").header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"novaSenha\":\"Senha2!sintetica\"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.senhaAtual").exists());
+        mvc.perform(get("/v3/api-docs").header("Authorization", "Bearer " + token(Perfil.ADMIN)))
+                .andExpect(jsonPath("$.paths['" + rota + "'].get.responses['200'].headers['Cache-Control']").exists())
+                .andExpect(jsonPath("$.components.schemas.EditarDadosPessoais.additionalProperties").value(false));
+    }
+
+    @Test
     void plataformaECobrancaNaoRecebemAutoridadeComercial() throws Exception {
         var permanente = Usuario.permanente(id, "Plataforma sintética", "plataforma@example.invalid", "hash-sintetico");
         doReturn(permanente).when(auth).autenticar(eq(id), eq(id));
@@ -202,6 +224,8 @@ class SegurancaMvcTest {
 
         mvc.perform(get("/api/v1/plataforma/indicadores").header("Authorization", plataforma))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(get(MinhaContaController.ROTA).header("Authorization", plataforma))
+                .andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/produtos").header("Authorization", plataforma)).andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/financeiro/contas-a-receber").header("Authorization", plataforma))
                 .andExpect(status().isForbidden());
@@ -210,6 +234,8 @@ class SegurancaMvcTest {
         doReturn(admin).when(auth).autenticarCobranca(id, id);
         String cobranca = "Bearer " + encoder.encode(
                 JwtEncoderParameters.from(header, claims.claim("cobranca", true).build())).getTokenValue();
+        mvc.perform(get(MinhaContaController.ROTA).header("Authorization", cobranca))
+                .andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/assinatura").header("Authorization", cobranca))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
         mvc.perform(get(DocumentosJuridicosController.ACEITES).header("Authorization", cobranca))

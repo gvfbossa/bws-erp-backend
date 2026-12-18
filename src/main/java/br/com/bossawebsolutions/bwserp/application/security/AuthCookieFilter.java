@@ -5,6 +5,7 @@ import br.com.bossawebsolutions.bwserp.application.dto.UsuariosDto;
 import br.com.bossawebsolutions.bwserp.application.service.AuthService;
 import br.com.bossawebsolutions.bwserp.web.controller.AssinaturaController;
 import br.com.bossawebsolutions.bwserp.web.controller.ContratacaoController;
+import br.com.bossawebsolutions.bwserp.web.controller.MinhaContaController;
 import br.com.bossawebsolutions.bwserp.web.controller.StripeWebhookController;
 import br.com.bossawebsolutions.bwserp.web.exception.ErrosSeguranca;
 import jakarta.servlet.FilterChain;
@@ -53,7 +54,8 @@ public class AuthCookieFilter extends OncePerRequestFilter {
     private static final RequestMatcher AUTH_ROUTES = PathPatternRequestMatcher.withDefaults()
             .matcher("/api/v1/auth/**");
     private static final List<RequestMatcher> ROTAS_RESTRITAS = List.of(
-            AssinaturaController.ROTA + "/**", "/api/v1/plataforma/**", StripeWebhookController.ROTA)
+            AssinaturaController.ROTA + "/**", "/api/v1/plataforma/**", MinhaContaController.ROTA + "/**",
+            StripeWebhookController.ROTA)
             .stream().<RequestMatcher>map(path -> PathPatternRequestMatcher.withDefaults().matcher(path)).toList();
     private static final RequestMatcher BOOTSTRAP = PathPatternRequestMatcher.withDefaults()
             .matcher(HttpMethod.GET, "/api/v1/auth/csrf");

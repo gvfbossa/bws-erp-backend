@@ -555,3 +555,45 @@ recusas e controles pré-captura aguarda homologação externa.
 `manifestacoes` contém `aceiteTermos`, `aceiteCondicoes` e `cienciaPrivacidade`. Cada campo recebe `{documentoId, versao, hashSha256, confirmado:true}`. A referência vem de `documentos[].versao`, que contém `{id,tipo,versao,estado,hashSha256,vigenciaEm}`. Usar `id` como `documentoId`. Obter ciência da Política como manifestação separada. Ela não constitui consentimento para outras finalidades. O servidor define empresa, ator, instante e oferta persistida. Para nova tentativa, o backend compara versão e hash com o catálogo vigente e a oferta com os valores do servidor. Se a versão mudar após uma tentativa gravada, seu conteúdo histórico continua disponível pela prova.
 
 `409 MANIFESTACOES_OBRIGATORIAS` indica ausência, recusa ou tentativa sem prova cujo POST não contém as confirmações. `409 DOCUMENTO_DIVERGENTE` indica ID, versão ou hash incompatível. `409 OFERTA_DIVERGENTE` indica condições diferentes da oferta esperada. `409 DOCUMENTOS_INDISPONIVEIS` indica catálogo incompleto ou inelegível. Erros de formato retornam `400`. A V11 não cria documentos aprovados nem aceita minutas automaticamente. O parâmetro `BWSERP_JURIDICO_DOCUMENTOS_SINTETICOS=true` usa somente versões `SINTETICO`, em ambiente controlado e incompatível com Stripe em modo produção. O catálogo padrão usa somente `APROVADO`. O Portal e a reconciliação de cobranças existentes mantêm seus contratos.
+
+## Fase 06 — Bloco 05B.6A — Minha conta
+
+Rotas sob `/api/v1/minha-conta`. Use Bearer de sessão completa de ADMIN ou
+VENDEDOR. As respostas usam `Cache-Control: no-store`. Empresa e usuário vêm da
+sessão autenticada. Corpos JSON rejeitam campos desconhecidos.
+
+| Rota | Corpo | Sucesso |
+|---|---|---|
+| `GET /minha-conta` | — | `200` Dados pessoais |
+| `PATCH /minha-conta` | `nome` e/ou `telefone` | `200` Dados pessoais atualizados |
+| `POST /minha-conta/senha` | `senhaAtual`, `novaSenha` | `204` |
+| `GET /minha-conta/empresa` | — | `200` Dados cadastrais |
+| `PATCH /minha-conta/empresa/endereco` | Objeto de endereço do cadastro público | `200` Dados cadastrais atualizados |
+| `POST /minha-conta/empresa/conversao-pj` | `razaoSocial`, `cnpj` | `200` Dados cadastrais PJ |
+
+- Dados pessoais contêm `id`, `nome`, `telefone`, `cpf`, `email` e
+  `titularContratacao`. CPF e e-mail são somente leitura. CPF e telefone
+  podem ser nulos em contas sem esses dados. O PATCH mantém campos omitidos
+  ou nulos e exige ao menos um valor. Nome tem até 120 caracteres e telefone
+  segue o formato do cadastro público.
+- A troca exige a senha atual e aplica à nova senha a política vigente, com
+  limite de 72 bytes UTF-8. Senha atual incorreta retorna
+  `400 SENHA_ATUAL_INVALIDA`. A troca bem-sucedida revoga todas as sessões do
+  próprio usuário, inclusive a atual, e invalida a recuperação de senha
+  pendente. O cliente deve voltar ao login.
+- Somente o titular consulta ou altera dados da empresa. O perfil ADMIN por
+  si só não concede acesso cadastral. Empresas sem titular reconhecido e
+  outros usuários recebem `403 ACESSO_NEGADO`. Contas da plataforma e
+  credenciais de cobrança ou contratação também ficam fora dessas rotas.
+  `GET /auth/me` mantém o contrato existente.
+- Dados cadastrais contêm `id` da empresa, `pessoaJuridica`, `razaoSocial`,
+  `cnpj` e `endereco`. Em PF, razão social e CNPJ são nulos. O PATCH de
+  endereço substitui o endereço completo. A conversão exige razão social
+  de até 160 caracteres e CNPJ válido e globalmente único, normalizado
+  como no cadastro público.
+- CNPJ inválido retorna `400 CNPJ_INVALIDO`, duplicado retorna
+  `409 DOCUMENTO_DUPLICADO` e tentativa em uma empresa já PJ retorna
+  `409 EMPRESA_JA_PJ`. A conversão atualiza o cadastro da mesma empresa
+  e preserva o CPF do responsável, a assinatura, os usuários e os dados
+  comerciais. CPF, e-mail, perfil, titularidade e modalidade da assinatura
+  ficam fora dos corpos de escrita.

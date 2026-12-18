@@ -12,6 +12,7 @@ import br.com.bossawebsolutions.bwserp.domain.repository.AssinaturaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.EmpresaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import br.com.bossawebsolutions.bwserp.domain.support.DocumentosCadastrais;
+import br.com.bossawebsolutions.bwserp.domain.support.TelefoneBrasileiro;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -40,7 +41,7 @@ public class CadastroEmpresaService {
     public void cadastrar(Cadastro dados) {
         SenhaBcrypt.validarNova(dados.senha());
         String cpf = DocumentosCadastrais.cpf(dados.cpf());
-        String telefone = normalizarTelefone(dados.telefone());
+        String telefone = TelefoneBrasileiro.normalizar(dados.telefone());
         String cnpj = validarDadosEmpresariais(dados);
         String razaoSocial = cnpj == null ? null : dados.razaoSocial().strip();
         var endereco = dados.endereco();
@@ -91,25 +92,11 @@ public class CadastroEmpresaService {
         return null;
     }
 
-    private static String normalizarTelefone(String entrada) {
-        String valor = entrada.strip();
-        if (valor.matches("(?:\\+55 *)?[0-9() -]+")) {
-            String digitos = valor.replaceAll("[^0-9]", "");
-            if ((valor.startsWith("+") || digitos.length() >= 12) && digitos.startsWith("55")) {
-                digitos = digitos.substring(2);
-            }
-            if (digitos.matches("[1-9][0-9]{9,10}")) {
-                return digitos;
-            }
-        }
-        throw RegraException.validacao("TELEFONE_INVALIDO", "Informe um telefone brasileiro com DDD.");
-    }
-
     private static RegraException emailDuplicado() {
         return RegraException.conflito("EMAIL_DUPLICADO", "Email já cadastrado.");
     }
 
-    private static RegraException documentoDuplicado() {
+    static RegraException documentoDuplicado() {
         return RegraException.conflito("DOCUMENTO_DUPLICADO", "Documento cadastral já utilizado.");
     }
 }

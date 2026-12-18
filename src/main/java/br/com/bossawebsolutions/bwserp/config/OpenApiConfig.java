@@ -4,6 +4,7 @@ import br.com.bossawebsolutions.bwserp.web.controller.AssinaturaController;
 import br.com.bossawebsolutions.bwserp.web.controller.ContratacaoController;
 import br.com.bossawebsolutions.bwserp.web.controller.ContaPublicaController;
 import br.com.bossawebsolutions.bwserp.web.controller.DocumentosJuridicosController;
+import br.com.bossawebsolutions.bwserp.web.controller.MinhaContaController;
 import br.com.bossawebsolutions.bwserp.web.controller.StripeWebhookController;
 import io.swagger.v3.oas.annotations.OpenAPIDefinition;
 import io.swagger.v3.oas.annotations.enums.SecuritySchemeIn;
@@ -154,7 +155,7 @@ public class OpenApiConfig {
             op.getResponses().addApiResponse("429", respostaErro("Limite de tentativas de login excedido."));
         }
         if (path.startsWith("/api/v1/auth/") || path.startsWith("/api/v1/plataforma/")
-                || path.startsWith(AssinaturaController.ROTA)) {
+                || path.startsWith(AssinaturaController.ROTA) || path.startsWith(MinhaContaController.ROTA)) {
             op.getResponses().values().forEach(response -> response.addHeaderObject("Cache-Control",
                     new Header().description("no-store").schema(new StringSchema())));
             if (fluxoCookie) {
