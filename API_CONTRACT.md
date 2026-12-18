@@ -25,8 +25,35 @@ Base /api/v1. JSON camelCase, UUID, datas ISO-8601, dinheiro decimal com duas ca
 | GET/POST /operacoes | listar intenções próprias ou preparar uma intenção |
 | GET /operacoes/{id} | consultar intenção e resultado próprios |
 | GET /dashboard | inicio,fim; indicadores conforme regras e perfil |
+| GET /financeiro/contas-a-receber | saldo positivo por venda confirmada; filtros cliente,statusFinanceiro e paginação |
 
 Criações 201, repetição idempotente 200, consultas/alterações 200. Não expor senha_hash. Listagens vendedor respeitam propriedade; estoque consultável por vendedor, alterações admin. Documentar contratos concretos gerados e alinhar frontend a eles. Bootstrap local da empresa inicial por variáveis explícitas. Configuração obrigatória ausente impede o startup com mensagem segura.
+
+## Fase 06 — Bloco 05B.4A — Financeiro simplificado
+
+- `GET /dashboard?inicio=2026-05-01&fim=2026-05-31` fornece
+  `indicadores.recebimentos` e `indicadores.saldoAReceber`. O primeiro soma
+  pagamentos atualmente `RECEBIDO` de vendas confirmadas pela data do
+  recebimento, com dias inclusivos em `America/Sao_Paulo`. Por padrão,
+  `inicio` é o primeiro dia do mês corrente e `fim` é hoje. O segundo
+  representa o saldo atual acumulado de todas as vendas confirmadas,
+  independentemente do período.
+- `GET /financeiro/contas-a-receber?cliente=<uuid>&statusFinanceiro=PARCIAL&page=0&size=20`
+  retorna a paginação padrão. Os filtros opcionais por cliente e situação
+  (`PENDENTE` ou `PARCIAL`) podem ser combinados e afetam apenas a lista.
+  São incluídas vendas confirmadas de qualquer data com saldo positivo,
+  ordenadas pela criação mais recente e, no empate, pelo ID crescente.
+  `PENDENTE` significa total recebido válido igual a zero e `PARCIAL`
+  indica recebimento válido abaixo do total. Pagamentos estornados ficam fora
+  dos valores. `PAGO` retorna `400 STATUS_FINANCEIRO_INVALIDO`.
+- Cada item contém `vendaId`, `clienteId`, `clienteNome`, `dataVenda`,
+  `valorTotal`, `totalPago`, `saldoAReceber` e `statusFinanceiro`.
+  `clienteId` e `clienteNome` são nulos em vendas anônimas. O nome é o do
+  cadastro atual. Os valores monetários são números decimais com duas casas.
+- As duas consultas usam a empresa autenticada. ADMIN tem visibilidade de
+  toda a empresa. VENDEDOR tem visibilidade das vendas que realizou.
+  Use `vendaId` em `GET /vendas/{id}` e no fluxo existente de
+  `POST /vendas/{id}/pagamentos`, com `Idempotency-Key`.
 
 ## Fase 06 — Bloco 05B.2A — Gerencie+Fácil
 

@@ -1,5 +1,14 @@
 # BWS ERP — relatório incremental da Fase 1
 
+## Fase 06 — Bloco 05B.4A — Financeiro simplificado
+
+UX-042 reaproveita os indicadores do dashboard e acrescenta a consulta
+paginada de contas a receber, com agregação de recebimentos válidos no
+banco, filtros e escopo por empresa e operador. Passaram 43 testes
+direcionados e a verificação do SQL gerado no PostgreSQL 16 descartável.
+A homologação HTTP em PostgreSQL 17 ficou pendente pelo bloqueio do Docker.
+[Relatório do bloco](RELATORIO_FASE_06_BLOCO_05B_4A.md).
+
 ## Fase 05 — Bloco 07 — UX da homologação manual
 
 Senha nova exige oito caracteres e as quatro classes previstas em UX-001.

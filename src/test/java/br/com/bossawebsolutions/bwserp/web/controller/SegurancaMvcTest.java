@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import br.com.bossawebsolutions.bwserp.application.dto.AcaoContratacao;
 import br.com.bossawebsolutions.bwserp.application.dto.ClienteDto;
+import br.com.bossawebsolutions.bwserp.application.dto.ContaAReceberDto;
 import br.com.bossawebsolutions.bwserp.application.dto.ContratacaoDto;
 import br.com.bossawebsolutions.bwserp.application.dto.EstadoContratacao;
 import br.com.bossawebsolutions.bwserp.application.dto.EstoqueDto;
@@ -103,6 +104,7 @@ import tools.jackson.databind.node.ObjectNode;
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @WebMvcTest(controllers = { AuthController.class, UsuariosController.class, ProdutoController.class,
         ClienteController.class, EstoqueController.class, VendaController.class, DashboardController.class,
+        FinanceiroController.class,
         OperacaoController.class, ContaPublicaController.class, AssinaturaController.class, PlataformaController.class,
         CobrancaController.class, ContratacaoController.class, DocumentosJuridicosController.class,
         StripeWebhookController.class })
@@ -201,6 +203,8 @@ class SegurancaMvcTest {
         mvc.perform(get("/api/v1/plataforma/indicadores").header("Authorization", plataforma))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
         mvc.perform(get("/api/v1/produtos").header("Authorization", plataforma)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/financeiro/contas-a-receber").header("Authorization", plataforma))
+                .andExpect(status().isForbidden());
 
         var admin = EntidadesFixture.identificar(EntidadesFixture.usuario(Perfil.ADMIN), id);
         doReturn(admin).when(auth).autenticarCobranca(id, id);
@@ -265,6 +269,30 @@ class SegurancaMvcTest {
     }
 
     @Test
+    void contasAReceberExigePerfilComercialEPreservaPrecisaoNoJson() throws Exception {
+        String rota = "/api/v1/financeiro/contas-a-receber";
+        UUID venda = UUID.randomUUID();
+        UUID cliente = UUID.randomUUID();
+        var linha = new ContaAReceberDto(venda, cliente, "Cliente sintético", Instant.parse("2026-05-10T03:00:00Z"),
+                new BigDecimal("99999999999999999.99"), new BigDecimal("0.01"),
+                new BigDecimal("99999999999999999.98"), StatusFinanceiro.PARCIAL);
+        when(vendas.contasAReceber(any(), eq(cliente), eq(StatusFinanceiro.PARCIAL), eq(1), eq(5)))
+                .thenReturn(new Pagina<>(List.of(linha), 6, 2, 1, 5));
+
+        mvc.perform(get(rota)).andExpect(status().isUnauthorized());
+        var resposta = mvc.perform(get(rota).header("Authorization", "Bearer " + token(Perfil.VENDEDOR))
+                .param("cliente", cliente.toString()).param("statusFinanceiro", "PARCIAL")
+                .param("page", "1").param("size", "5"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].vendaId").value(venda.toString()))
+                .andExpect(jsonPath("$.content[0].statusFinanceiro").value("PARCIAL"))
+                .andExpect(jsonPath("$.totalElements").value(6)).andReturn();
+        assertThat(resposta.getResponse().getContentAsString()).contains(
+                "\"valorTotal\":99999999999999999.99", "\"saldoAReceber\":99999999999999999.98");
+        verify(vendas).contasAReceber(argThat(op -> !op.admin() && op.id().equals(id)),
+                eq(cliente), eq(StatusFinanceiro.PARCIAL), eq(1), eq(5));
+    }
+
+    @Test
     void openApiGeradoDocumentaRotasDTOsEIdempotenciaSemEntidades() throws Exception {
         var result = mvc.perform(get("/v3/api-docs").header("Authorization", "Bearer " + token(Perfil.ADMIN)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.info.title").value("BWS ERP"))
@@ -275,6 +303,8 @@ class SegurancaMvcTest {
                 .andExpect(jsonPath("$.paths['/api/v1/vendas/{id}/pagamentos'].post.requestBody.content['application/json'].schema['$ref']")
                 .value("#/components/schemas/PagamentoCriar"))
                 .andExpect(jsonPath("$.components.schemas.DashboardView.properties.indicadores").exists())
+                .andExpect(jsonPath("$.paths['/api/v1/financeiro/contas-a-receber'].get.responses['200']").exists())
+                .andExpect(jsonPath("$.components.schemas.ContaAReceberDto.properties.saldoAReceber").exists())
                 .andExpect(jsonPath("$.components.schemas.VendaView.properties.financeiro").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/vendas'].post.responses['201']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/vendas/{id}/pagamentos'].post.responses['200']").exists())
@@ -319,7 +349,7 @@ class SegurancaMvcTest {
                     ContratacaoController.ACESSO)
                     .contains(path.getKey()));
         }));
-        assertThat(api.path("paths").size()).isEqualTo(47);
+        assertThat(api.path("paths").size()).isEqualTo(48);
         var contratacao = api.path("paths").path(ContratacaoController.CHECKOUT).path("post");
         assertThat(contratacao.path("security").get(0).has("contratacaoCookie")).isTrue();
         assertThat(contratacao.path("security").get(0).has("csrfHeader")).isTrue();

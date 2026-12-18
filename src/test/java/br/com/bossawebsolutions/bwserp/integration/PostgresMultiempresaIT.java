@@ -25,6 +25,8 @@ import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import java.math.BigDecimal;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -57,6 +59,7 @@ import tools.jackson.databind.json.JsonMapper;
 class PostgresMultiempresaIT extends PostgresIntegrationTestSupport {
 
     private static final String API = "/api/v1";
+    private static final String CONTAS_A_RECEBER = API + "/financeiro/contas-a-receber";
     private static final String SENHA = "Senha1!multiempresa";
     private static final String MOTIVO = "{\"motivo\":\"Correção sintética\"}";
     private static final String PAGAMENTO = "{\"forma\":\"PIX\",\"valor\":2}";
@@ -592,6 +595,113 @@ class PostgresMultiempresaIT extends PostgresIntegrationTestSupport {
             assertThat(total(a, tabela)).isEqualTo(2);
             assertThat(total(b, tabela)).isEqualTo(1);
         }
+    }
+
+    @Test
+    void bloco05b4aReconciliaIndicadoresContasEPagamentosComEstornos() throws Exception {
+        var admin = criarEmpresa();
+        var dados = criarDados(admin, 5, 12);
+        String pedido = venda(dados.cliente(), dados.produto(), 12);
+        String parcial = "/vendas/" + id(negocio(admin, "/vendas", "parcial", pedido).andExpect(status().isCreated()));
+        String paga = "/vendas/" + id(negocio(admin, "/vendas", "paga", pedido).andExpect(status().isCreated()));
+        String cancelada = "/vendas/" + id(negocio(admin, "/vendas", "cancelada", pedido)
+                .andExpect(status().isCreated()));
+        var anonima = negocio(admin, "/vendas", "anonima", """
+                {"canal":"VENDA_DIRETA","itens":[{"produtoId":"%s","quantidade":1,"precoEsperado":12}],
+                 "pagamentoInicial":{"forma":"PIX","valor":12}}
+                """.formatted(dados.produto()))
+                .andExpect(status().isCreated());
+        UUID anonimaId = id(anonima);
+        String pagamentoInicial = corpo(anonima).at("/financeiro/pagamentos/0/id").asText();
+        negocio(admin, "/vendas/" + anonimaId + "/pagamentos/" + pagamentoInicial + "/estorno",
+                "estornar-anonima", MOTIVO).andExpect(status().isOk());
+        negocio(admin, cancelada + "/cancelamento", "cancelar", MOTIVO).andExpect(status().isOk());
+
+        var inicio = Instant.parse("2026-05-10T03:00:00Z");
+        var fim = Instant.parse("2026-05-11T03:00:00Z");
+        recebimentoEm(admin, parcial, "2.01", inicio);
+        recebimentoEm(admin, parcial, "1.01", inicio.minusSeconds(1));
+        var estornado = recebimentoEm(admin, parcial, "3.33", fim.minusSeconds(1));
+        negocio(admin, parcial + "/pagamentos/" + estornado + "/estorno", "estornar-parcial", MOTIVO)
+                .andExpect(status().isOk());
+        recebimentoEm(admin, paga, "12.00", fim);
+
+        enviar(admin, get(API + "/dashboard").param("inicio", "2026-05-10").param("fim", "2026-05-10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.indicadores.recebimentos").value(2.01))
+                .andExpect(jsonPath("$.indicadores.saldoAReceber").value(20.98));
+
+        var pagina = enviar(admin, get(CONTAS_A_RECEBER).param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.totalPages").value(2))
+                .andExpect(jsonPath("$.content[0].vendaId").value(anonimaId.toString()));
+        assertThat(corpo(pagina).at("/content/0/clienteId").asText(null)).isNull();
+        assertThat(corpo(pagina).at("/content/0/clienteNome").asText(null)).isNull();
+        enviar(admin, get(CONTAS_A_RECEBER).param("page", "1").param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.content[0].statusFinanceiro").value("PARCIAL"));
+        var filtrada = enviar(admin, get(CONTAS_A_RECEBER).param("cliente", dados.cliente().toString())
+                .param("statusFinanceiro", "PARCIAL").param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].clienteId").value(dados.cliente().toString()))
+                .andExpect(jsonPath("$.content[0].clienteNome").value("Cliente sintético"))
+                .andExpect(jsonPath("$.content[0].valorTotal").value(12))
+                .andExpect(jsonPath("$.content[0].totalPago").value(3.02))
+                .andExpect(jsonPath("$.content[0].saldoAReceber").value(8.98));
+        var conta = corpo(filtrada).path("content").get(0);
+        assertThat(conta.path("vendaId").asText()).isEqualTo(parcial.substring("/vendas/".length()));
+        var detalhe = enviar(admin, get(API + parcial)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.financeiro.saldoAReceber").value(8.98));
+        assertThat(conta.path("dataVenda")).isEqualTo(corpo(detalhe).path("dataVenda"));
+        enviar(admin, get(CONTAS_A_RECEBER).param("statusFinanceiro", "PENDENTE"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].vendaId").value(anonimaId.toString()))
+                .andExpect(jsonPath("$.content[0].totalPago").value(0))
+                .andExpect(jsonPath("$.content[0].saldoAReceber").value(12));
+        negocio(admin, parcial + "/pagamentos", "quitar-parcial", "{\"forma\":\"PIX\",\"valor\":8.98}")
+                .andExpect(status().isCreated());
+        enviar(admin, get(CONTAS_A_RECEBER).param("cliente", dados.cliente().toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test
+    void bloco05b4aAplicaPermissoesEFiltrosDentroDaEmpresa() throws Exception {
+        var a = criarEmpresa();
+        var b = criarEmpresa();
+        var vendedor = criarConta(a.empresa(), Perfil.VENDEDOR);
+        var da = criarDados(a, 3, 12);
+        var db = criarDados(b, 2, 25);
+        String pedidoA = venda(da.cliente(), da.produto(), 12);
+        negocio(a, "/vendas", "administrador", pedidoA).andExpect(status().isCreated());
+        var propria = id(negocio(vendedor, "/vendas", "vendedor", pedidoA).andExpect(status().isCreated()));
+        var externa = id(negocio(b, "/vendas", "externa", venda(db.cliente(), db.produto(), 25))
+                .andExpect(status().isCreated()));
+        mvc.perform(get(CONTAS_A_RECEBER)).andExpect(status().isUnauthorized());
+        enviar(a, get(CONTAS_A_RECEBER).param("size", "1")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(2));
+        enviar(vendedor, get(CONTAS_A_RECEBER).header("X-Empresa-Id", b.empresa()).param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].vendaId").value(propria.toString()));
+        enviar(b, get(CONTAS_A_RECEBER)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].vendaId").value(externa.toString()));
+        enviar(a, get(CONTAS_A_RECEBER).param("cliente", db.cliente().toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        enviar(vendedor, get(API + "/dashboard")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.indicadores.saldoAReceber").value(12));
+        enviar(a, get(CONTAS_A_RECEBER).param("size", "101")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("PAGINACAO_INVALIDA"));
+        enviar(a, get(CONTAS_A_RECEBER).param("statusFinanceiro", "PAGO")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("STATUS_FINANCEIRO_INVALIDO"));
+    }
+
+    private UUID recebimentoEm(Conta conta, String venda, String valor, Instant instante) throws Exception {
+        String corpo = "{\"forma\":\"PIX\",\"valor\":" + valor + "}";
+        var pagamento = id(negocio(conta, venda + "/pagamentos", "pagamento-" + valor, corpo)
+                .andExpect(status().isCreated()));
+        jdbc.update("update pagamento set recebido_em = ? where empresa_id = ? and id = ?",
+                Timestamp.from(instante), conta.empresa(), pagamento);
+        return pagamento;
     }
 
     private ResultActions preparar(Conta a, String chave, String corpo) throws Exception {

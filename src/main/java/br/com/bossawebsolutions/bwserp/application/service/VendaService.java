@@ -1,5 +1,6 @@
 package br.com.bossawebsolutions.bwserp.application.service;
 
+import br.com.bossawebsolutions.bwserp.application.dto.ContaAReceberDto;
 import br.com.bossawebsolutions.bwserp.application.dto.EstoqueDto.Devolucao;
 import br.com.bossawebsolutions.bwserp.application.dto.EstoqueDto.Pedido;
 import br.com.bossawebsolutions.bwserp.application.dto.PagamentoDto;
@@ -16,6 +17,7 @@ import br.com.bossawebsolutions.bwserp.application.support.Idempotencia;
 import br.com.bossawebsolutions.bwserp.domain.entity.ItemVenda;
 import br.com.bossawebsolutions.bwserp.domain.entity.Venda;
 import br.com.bossawebsolutions.bwserp.domain.enums.Canal;
+import br.com.bossawebsolutions.bwserp.domain.enums.StatusFinanceiro;
 import br.com.bossawebsolutions.bwserp.domain.enums.StatusVenda;
 import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
 import br.com.bossawebsolutions.bwserp.domain.repository.VendaRepository;
@@ -33,6 +35,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -244,6 +247,23 @@ public class VendaService {
             return new Lista(v.getId(), v.getUsuarioId(), v.getClienteId(), v.getDataVenda(), v.getCanal(),
                     v.getStatus(), v.getValorTotal(), pago, saldo, RecebimentosService.statusFinanceiro(pago,
                     v.getValorTotal()), v.getUsuarioNomeNoEvento());
+        }));
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Pagina<ContaAReceberDto> contasAReceber(Operador op, UUID cliente, StatusFinanceiro status,
+            int page, int size) {
+        if (status == StatusFinanceiro.PAGO) {
+            throw RegraException.validacao("STATUS_FINANCEIRO_INVALIDO", "Informe PENDENTE ou PARCIAL.");
+        }
+        var pagina = Pagina.pedido(page, size);
+        UUID dono = op.admin() ? null : op.id();
+        Boolean parcial = status == null ? null : status == StatusFinanceiro.PARCIAL;
+        return Pagina.de(repo.contasAReceber(op.empresaId(), dono, cliente, parcial, pagina).map(conta -> {
+            var pago = conta.totalPago().setScale(2);
+            var total = conta.valorTotal();
+            return new ContaAReceberDto(conta.vendaId(), conta.clienteId(), conta.clienteNome(), conta.dataVenda(),
+                    total, pago, total.subtract(pago), RecebimentosService.statusFinanceiro(pago, total));
         }));
     }
 

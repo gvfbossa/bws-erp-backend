@@ -3,6 +3,7 @@ package br.com.bossawebsolutions.bwserp.application.service;
 import static br.com.bossawebsolutions.bwserp.domain.entity.Empresa.ID_INICIAL;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import br.com.bossawebsolutions.bwserp.application.dto.Pagina;
 import br.com.bossawebsolutions.bwserp.application.dto.EstoqueDto.Alocacao;
 import br.com.bossawebsolutions.bwserp.application.dto.PagamentoDto;
 import br.com.bossawebsolutions.bwserp.application.dto.VendaDto.Criar;
@@ -18,6 +19,7 @@ import br.com.bossawebsolutions.bwserp.domain.enums.StatusPagamento;
 import br.com.bossawebsolutions.bwserp.domain.enums.StatusVenda;
 import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
 import br.com.bossawebsolutions.bwserp.domain.repository.VendaRepository;
+import br.com.bossawebsolutions.bwserp.domain.repository.projection.ContaAReceberProjection;
 import br.com.bossawebsolutions.bwserp.domain.support.EntidadesFixture;
 import br.com.bossawebsolutions.bwserp.domain.support.Valores;
 import java.math.BigDecimal;
@@ -32,6 +34,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
@@ -219,6 +222,32 @@ class VendaServiceTest {
         assertThat(i.lucroBruto()).isEqualByComparingTo("80.00");
         assertThat(i.saldoAReceber()).isEqualByComparingTo("70.00");
         assertThat(i.recebimentos()).isEqualByComparingTo("50.00");
+    }
+
+    @Test
+    void contasAReceberMantemCentavosEAplicaEscopoAntesDaPaginacao() {
+        var pedido = Pagina.pedido(0, 1);
+        var empresa = UUID.randomUUID();
+        var op = new Operador(vendedor.id(), empresa, Perfil.VENDEDOR);
+        var linha = new ContaAReceberProjection(UUID.randomUUID(), cliente, "Cliente sintético", clock.instant(),
+                new BigDecimal("99999999999999999.99"), new BigDecimal("0.01"));
+        when(repo.contasAReceber(empresa, op.id(), cliente, true, pedido))
+                .thenReturn(new PageImpl<>(List.of(linha), pedido, 2));
+
+        var resultado = service.contasAReceber(op, cliente, StatusFinanceiro.PARCIAL, 0, 1);
+        assertThat(resultado.totalElements()).isEqualTo(2);
+        assertThat(resultado.content()).singleElement().satisfies(conta -> {
+            assertThat(conta.vendaId()).isEqualTo(linha.vendaId());
+            assertThat(conta.totalPago()).isEqualTo(new BigDecimal("0.01"));
+            assertThat(conta.saldoAReceber()).isEqualTo(new BigDecimal("99999999999999999.98"));
+            assertThat(conta.statusFinanceiro()).isEqualTo(StatusFinanceiro.PARCIAL);
+        });
+        assertThatThrownBy(() -> service.contasAReceber(admin, null, StatusFinanceiro.PAGO, 0, 1))
+                .isInstanceOf(RegraException.class);
+        assertThatThrownBy(() -> service.contasAReceber(admin, null, null, 0, 101))
+                .isInstanceOf(RegraException.class);
+        verify(repo).contasAReceber(empresa, op.id(), cliente, true, pedido);
+        verifyNoMoreInteractions(repo);
     }
 
     @Test
