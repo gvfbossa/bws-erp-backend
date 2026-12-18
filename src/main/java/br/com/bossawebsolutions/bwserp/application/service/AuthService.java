@@ -215,6 +215,34 @@ public class AuthService {
         return emitir(usuario, sessao, agora);
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    Sessao sessaoParaTrocaDeSenha(Usuario usuario, UUID sessaoId, String refresh) {
+        // O chamador mantém o lock do usuário desde a validação da senha atual.
+        String digest = digestValido(refresh);
+        var sessao = sessoes.bloquear(sessaoId, usuario.getEmpresaId(), usuario.getId())
+                .orElseThrow(AuthService::naoAutenticado);
+        var agora = clock.instant();
+        if (!sessao.valida(agora) || !acessoValido(usuario, sessao, false)
+                || tokens.sessaoDoToken(digest).filter(sessaoId::equals).isEmpty()
+                || tokens.findByDigestAndEmpresaId(digest, usuario.getEmpresaId())
+                        .filter(token -> token.getConsumidoEm() == null).isEmpty()) {
+            throw naoAutenticado();
+        }
+        return sessao;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    SessaoEmitida substituirSessaoAposTrocaDeSenha(Usuario usuario, Sessao sessao) {
+        var agora = clock.instant();
+        if (!sessao.valida(agora)) {
+            throw naoAutenticado();
+        }
+        // Uma família nova impede que o replay de um refresh anterior alcance a sessão sucessora.
+        var sucessora = sessao.substituir(agora);
+        sessoes.revogarTodas(usuario.getEmpresaId(), usuario.getId(), agora);
+        return emitir(usuario, sessoes.save(sucessora), agora);
+    }
+
     @Transactional
     public void logout(String token) {
         if (token == null || !token.matches("[A-Za-z0-9_-]{43}")) {

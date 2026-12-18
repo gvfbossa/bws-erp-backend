@@ -2,14 +2,18 @@ package br.com.bossawebsolutions.bwserp.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import br.com.bossawebsolutions.bwserp.application.dto.ContaPublicaDto.Cadastro;
 import br.com.bossawebsolutions.bwserp.application.dto.ContaPublicaDto.Endereco;
+import br.com.bossawebsolutions.bwserp.application.dto.SessaoEmitida;
 import br.com.bossawebsolutions.bwserp.application.dto.UsuariosDto.Login;
 import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoException;
 import br.com.bossawebsolutions.bwserp.application.service.AuthService;
@@ -22,6 +26,7 @@ import br.com.bossawebsolutions.bwserp.domain.repository.EmpresaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.RecuperacaoSenhaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import br.com.bossawebsolutions.bwserp.web.controller.MinhaContaController;
+import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -37,13 +42,19 @@ import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.json.JsonMapper;
 
-@SpringBootTest(properties = "bwserp.juridico.documentos-sinteticos=true")
+@SpringBootTest(properties = { "bwserp.juridico.documentos-sinteticos=true",
+        "bwserp.cors-origins=http://localhost:4200" })
+@MockitoSpyBean(types = JwtEncoder.class)
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @Sql("/documentos-juridicos-sinteticos.sql")
 class PostgresMinhaContaIT extends PostgresIntegrationTestSupport {
@@ -69,11 +80,13 @@ class PostgresMinhaContaIT extends PostgresIntegrationTestSupport {
     private final EmpresaRepository empresas;
     private final RecuperacaoSenhaRepository recuperacoes;
     private final PasswordEncoder encoder;
+    private final JwtEncoder jwt;
+    private final JsonMapper json;
 
     @Autowired
     PostgresMinhaContaIT(MockMvc mvc, JdbcTemplate jdbc, CadastroEmpresaService cadastro, AuthService auth,
             UsuarioRepository usuarios, EmpresaRepository empresas, RecuperacaoSenhaRepository recuperacoes,
-            PasswordEncoder encoder) {
+            PasswordEncoder encoder, JwtEncoder jwt, JsonMapper json) {
         this.mvc = mvc;
         this.jdbc = jdbc;
         this.cadastro = cadastro;
@@ -82,6 +95,8 @@ class PostgresMinhaContaIT extends PostgresIntegrationTestSupport {
         this.empresas = empresas;
         this.recuperacoes = recuperacoes;
         this.encoder = encoder;
+        this.jwt = jwt;
+        this.json = json;
     }
 
     @Test
@@ -129,30 +144,84 @@ class PostgresMinhaContaIT extends PostgresIntegrationTestSupport {
     }
 
     @Test
-    void senhaConfirmaAtualERevogaSessoesETokenDeRecuperacaoMesmoSobConcorrencia() throws Exception {
+    void senhaRenovaSessaoAtualRevogaDemaisEInvalidaRecuperacaoSobConcorrencia() throws Exception {
         var titular = titular("12345678909");
-        String acesso = token(titular);
+        var atual = auth.login(new Login(titular.getEmail(), SENHA));
         var outraSessao = auth.login(new Login(titular.getEmail(), SENHA));
         recuperacoes.saveAndFlush(new RecuperacaoSenha(titular, "a".repeat(64), Instant.now()));
         var outro = usuario(titular.getEmpresaId(), Perfil.VENDEDOR);
         String acessoOutro = token(outro);
 
-        enviar(acesso, post(CONTA + "/senha"), troca("Senha3!incorreta", NOVA_SENHA))
+        trocarSenha(atual.token().accessToken(), outraSessao.refreshToken(), SENHA, NOVA_SENHA)
+                .andExpect(status().isUnauthorized()).andExpect(header().doesNotExist("Set-Cookie"));
+        trocarSenha(atual, "Senha3!incorreta", NOVA_SENHA)
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("SENHA_ATUAL_INVALIDA"));
-        enviar(acesso, post(CONTA + "/senha"), troca(SENHA, "Áá1!" + "é".repeat(36)))
+        trocarSenha(atual, SENHA, "Áá1!" + "é".repeat(36))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("SENHA_INVALIDA"));
-        var status = concorrer(() -> executar(acesso, CONTA + "/senha", troca(SENHA, NOVA_SENHA)),
-                () -> executar(outraSessao.token().accessToken(), CONTA + "/senha", troca(SENHA, NOVA_SENHA)));
-        assertThat(status.stream().filter(resultado -> resultado == 204)).hasSize(1);
-        assertThat(status.stream().filter(resultado -> resultado == 400 || resultado == 401)).hasSize(1);
-        enviar(acesso, get(CONTA)).andExpect(status().isUnauthorized());
-        enviar(outraSessao.token().accessToken(), get(CONTA)).andExpect(status().isUnauthorized());
-        assertThatThrownBy(() -> auth.refresh(outraSessao.refreshToken())).isInstanceOf(AutenticacaoException.class);
+
+        var respostas = concorrer(
+                () -> trocarSenha(atual, SENHA, NOVA_SENHA).andReturn().getResponse(),
+                () -> trocarSenha(outraSessao, SENHA, NOVA_SENHA).andReturn().getResponse());
+        assertThat(respostas).extracting(MockHttpServletResponse::getStatus).containsExactlyInAnyOrder(200, 401);
+        var sucesso = respostas.stream().filter(resposta -> resposta.getStatus() == 200).findFirst().orElseThrow();
+        var token = json.readTree(sucesso.getContentAsString());
+        assertThat(token.path("refreshToken").isMissingNode()).isTrue();
+        var sucessora = sucesso.getCookie("__Host-bwserp-refresh");
+        assertThat(sucessora).isNotNull();
+        assertThat(sucessora.isHttpOnly()).isTrue();
+        assertThat(sucesso.getHeader("X-CSRF-TOKEN")).isNotBlank();
+
+        for (var anterior : List.of(atual, outraSessao)) {
+            enviar(anterior.token().accessToken(), get(CONTA)).andExpect(status().isUnauthorized());
+            assertThatThrownBy(() -> auth.refresh(anterior.refreshToken())).isInstanceOf(AutenticacaoException.class);
+        }
+        enviar(token.path("accessToken").asString(), get(CONTA)).andExpect(status().isOk());
+        assertThat(auth.refresh(sucessora.getValue()).token().usuario().id()).isEqualTo(titular.getId());
         assertThatThrownBy(() -> token(titular)).isInstanceOf(AutenticacaoException.class);
         auth.login(new Login(titular.getEmail(), NOVA_SENHA));
         enviar(acessoOutro, get(CONTA)).andExpect(status().isOk());
         assertThat(recuperacoes.findByEmpresaIdAndUsuarioId(titular.getEmpresaId(), titular.getId())).isEmpty();
         assertThat(operacoes(titular)).containsExactly("TROCA_SENHA");
+    }
+
+    @Test
+    void falhaNaEmissaoReverteSenhaRecuperacaoERevogacoes() throws Exception {
+        var titular = titular("39053344705");
+        var atual = auth.login(new Login(titular.getEmail(), SENHA));
+        var outra = auth.login(new Login(titular.getEmail(), SENHA));
+        recuperacoes.saveAndFlush(new RecuperacaoSenha(titular, "b".repeat(64), Instant.now()));
+        doThrow(new IllegalStateException("Falha sintética na emissão.")).when(jwt)
+                .encode(argThat(p -> p.getClaims().getSubject().equals(titular.getId().toString())));
+        try {
+            trocarSenha(atual, SENHA, NOVA_SENHA).andExpect(status().isInternalServerError())
+                    .andExpect(header().doesNotExist("Set-Cookie"));
+        } finally {
+            org.mockito.Mockito.reset(jwt);
+        }
+
+        for (var sessao : List.of(atual, outra)) {
+            enviar(sessao.token().accessToken(), get(CONTA)).andExpect(status().isOk());
+            assertThat(auth.refresh(sessao.refreshToken()).token().usuario().id()).isEqualTo(titular.getId());
+        }
+        assertThat(token(titular)).isNotBlank();
+        assertThatThrownBy(() -> auth.login(new Login(titular.getEmail(), NOVA_SENHA)))
+                .isInstanceOf(AutenticacaoException.class);
+        assertThat(recuperacoes.findByEmpresaIdAndUsuarioId(titular.getEmpresaId(), titular.getId())).isPresent();
+        assertThat(operacoes(titular)).isEmpty();
+    }
+
+    private ResultActions trocarSenha(SessaoEmitida sessao, String atual, String nova) throws Exception {
+        return trocarSenha(sessao.token().accessToken(), sessao.refreshToken(), atual, nova);
+    }
+
+    private ResultActions trocarSenha(String bearer, String refresh, String atual, String nova) throws Exception {
+        var origem = "http://localhost:4200";
+        var cookie = new Cookie("__Host-bwserp-refresh", refresh);
+        var bootstrap = mvc.perform(get("/api/v1/auth/csrf").header("Origin", origem).cookie(cookie))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        var csrf = json.readTree(bootstrap.getContentAsString()).path("csrfToken").asString();
+        return enviar(bearer, post(MinhaContaController.SENHA).header("Origin", origem)
+                .header("X-CSRF-TOKEN", csrf).cookie(cookie, bootstrap.getCookie("__Host-bwserp-csrf")), troca(atual, nova));
     }
 
     @Test
@@ -244,11 +313,11 @@ class PostgresMinhaContaIT extends PostgresIntegrationTestSupport {
         return "{\"senhaAtual\":\"%s\",\"novaSenha\":\"%s\"}".formatted(atual, nova);
     }
 
-    private static List<Integer> concorrer(Callable<Integer> primeiro, Callable<Integer> segundo) throws Exception {
+    private static <T> List<T> concorrer(Callable<T> primeiro, Callable<T> segundo) throws Exception {
         var executor = Executors.newFixedThreadPool(2);
         var inicio = new CountDownLatch(2);
         try {
-            var resultados = executor.invokeAll(List.<Callable<Integer>>of(
+            var resultados = executor.invokeAll(List.<Callable<T>>of(
                     () -> executarJunto(inicio, primeiro), () -> executarJunto(inicio, segundo)), 20, TimeUnit.SECONDS);
             return List.of(resultados.get(0).get(), resultados.get(1).get());
         } finally {
@@ -257,7 +326,7 @@ class PostgresMinhaContaIT extends PostgresIntegrationTestSupport {
         }
     }
 
-    private static int executarJunto(CountDownLatch inicio, Callable<Integer> operacao) throws Exception {
+    private static <T> T executarJunto(CountDownLatch inicio, Callable<T> operacao) throws Exception {
         inicio.countDown();
         if (!inicio.await(5, TimeUnit.SECONDS)) {
             throw new IllegalStateException("O segundo worker de teste não iniciou.");

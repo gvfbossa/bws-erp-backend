@@ -4,6 +4,7 @@ import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoExcepti
 import br.com.bossawebsolutions.bwserp.application.security.AuthCookieFilter;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
 import br.com.bossawebsolutions.bwserp.application.service.AuthService;
+import br.com.bossawebsolutions.bwserp.web.controller.MinhaContaController;
 import br.com.bossawebsolutions.bwserp.web.controller.AssinaturaController;
 import br.com.bossawebsolutions.bwserp.web.controller.CobrancaController;
 import br.com.bossawebsolutions.bwserp.web.controller.ContratacaoController;
@@ -121,6 +122,7 @@ public class SegurancaConfig {
         for (String route : List.of("csrf", "login", "refresh", "logout", "logout-all")) {
             source.registerCorsConfiguration("/api/v1/auth/" + route, authCors);
         }
+        source.registerCorsConfiguration(MinhaContaController.SENHA, authCors);
         var contratacaoCors = new CorsConfiguration(authCors);
         contratacaoCors.addAllowedHeader(ContratacaoController.FLUXO);
         contratacaoCors.addExposedHeader("Retry-After");
@@ -181,7 +183,9 @@ public class SegurancaConfig {
             var usuario = cobranca ? auth.autenticarCobranca(usuarioId, sessaoId) : auth.autenticar(usuarioId, sessaoId);
             var operador = new Operador(usuario.getId(), usuario.getEmpresaId(), usuario.getPerfil());
             var autoridade = new SimpleGrantedAuthority(cobranca ? "ROLE_COBRANCA" : "ROLE_" + usuario.getPerfil().name());
-            return new UsernamePasswordAuthenticationToken(operador, jwt, List.of(autoridade));
+            var autenticacao = new UsernamePasswordAuthenticationToken(operador, jwt, List.of(autoridade));
+            autenticacao.setDetails(sessaoId);
+            return autenticacao;
         } catch (AutenticacaoException e) {
             throw new OAuth2AuthenticationException(new OAuth2Error("invalid_token"));
         }

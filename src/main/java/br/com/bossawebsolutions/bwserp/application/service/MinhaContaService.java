@@ -2,6 +2,7 @@ package br.com.bossawebsolutions.bwserp.application.service;
 
 import br.com.bossawebsolutions.bwserp.application.dto.ContaPublicaDto.Endereco;
 import br.com.bossawebsolutions.bwserp.application.dto.MinhaContaDto;
+import br.com.bossawebsolutions.bwserp.application.dto.SessaoEmitida;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
 import br.com.bossawebsolutions.bwserp.application.support.SenhaBcrypt;
 import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
@@ -13,11 +14,11 @@ import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
 import br.com.bossawebsolutions.bwserp.domain.repository.AuditoriaCadastralRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.EmpresaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.RecuperacaoSenhaRepository;
-import br.com.bossawebsolutions.bwserp.domain.repository.SessaoRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import br.com.bossawebsolutions.bwserp.domain.support.TelefoneBrasileiro;
 import java.time.Clock;
 import java.util.Optional;
+import java.util.UUID;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -30,18 +31,18 @@ public class MinhaContaService {
 
     private final UsuarioRepository usuarios;
     private final EmpresaRepository empresas;
-    private final SessaoRepository sessoes;
+    private final AuthService auth;
     private final RecuperacaoSenhaRepository recuperacoes;
     private final AuditoriaCadastralRepository auditoria;
     private final PasswordEncoder encoder;
     private final Clock clock;
 
-    public MinhaContaService(UsuarioRepository usuarios, EmpresaRepository empresas, SessaoRepository sessoes,
+    public MinhaContaService(UsuarioRepository usuarios, EmpresaRepository empresas, AuthService auth,
             RecuperacaoSenhaRepository recuperacoes, AuditoriaCadastralRepository auditoria,
             PasswordEncoder encoder, Clock clock) {
         this.usuarios = usuarios;
         this.empresas = empresas;
-        this.sessoes = sessoes;
+        this.auth = auth;
         this.recuperacoes = recuperacoes;
         this.auditoria = auditoria;
         this.encoder = encoder;
@@ -62,16 +63,18 @@ public class MinhaContaService {
     }
 
     @Transactional
-    public void trocarSenha(Operador op, MinhaContaDto.TrocarSenha dados) {
+    public SessaoEmitida trocarSenha(Operador op, UUID sessaoId, String refresh, MinhaContaDto.TrocarSenha dados) {
         var usuario = bloquearUsuario(op);
+        var anterior = auth.sessaoParaTrocaDeSenha(usuario, sessaoId, refresh);
         if (SenhaBcrypt.excedeLimite(dados.senhaAtual()) || !encoder.matches(dados.senhaAtual(), usuario.getSenhaHash())) {
             throw RegraException.validacao("SENHA_ATUAL_INVALIDA", "A senha atual é inválida.");
         }
         SenhaBcrypt.validarNova(dados.novaSenha());
         usuario.redefinirSenha(encoder.encode(dados.novaSenha()));
         recuperacoes.findByEmpresaIdAndUsuarioId(op.empresaId(), op.id()).ifPresent(recuperacoes::delete);
-        sessoes.revogarTodas(op.empresaId(), op.id(), clock.instant());
+        var sessao = auth.substituirSessaoAposTrocaDeSenha(usuario, anterior);
         registrar(op, OperacaoCadastral.TROCA_SENHA);
+        return sessao;
     }
 
     public MinhaContaDto.DadosEmpresa consultarEmpresa(Operador op) {

@@ -2,17 +2,22 @@ package br.com.bossawebsolutions.bwserp.web.controller;
 
 import br.com.bossawebsolutions.bwserp.application.dto.ContaPublicaDto.Endereco;
 import br.com.bossawebsolutions.bwserp.application.dto.MinhaContaDto;
+import br.com.bossawebsolutions.bwserp.application.dto.UsuariosDto;
+import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoException;
+import br.com.bossawebsolutions.bwserp.application.security.AuthCookieFilter;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
 import br.com.bossawebsolutions.bwserp.application.service.MinhaContaService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
-import org.springframework.http.HttpStatus;
+import java.util.UUID;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -21,10 +26,14 @@ public class MinhaContaController {
 
     public static final String ROTA = "/api/v1/minha-conta";
 
-    private final MinhaContaService conta;
+    public static final String SENHA = ROTA + "/senha";
 
-    public MinhaContaController(MinhaContaService conta) {
+    private final MinhaContaService conta;
+    private final AuthCookieFilter cookies;
+
+    public MinhaContaController(MinhaContaService conta, AuthCookieFilter cookies) {
         this.conta = conta;
+        this.cookies = cookies;
     }
 
     @GetMapping
@@ -39,9 +48,14 @@ public class MinhaContaController {
     }
 
     @PostMapping(path = "/senha", consumes = "application/json")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void trocarSenha(@AuthenticationPrincipal Operador op, @Valid @RequestBody MinhaContaDto.TrocarSenha dados) {
-        conta.trocarSenha(op, dados);
+    public UsuariosDto.Token trocarSenha(@AuthenticationPrincipal Operador op,
+            Authentication autenticacao,
+            @Valid @RequestBody MinhaContaDto.TrocarSenha dados, HttpServletRequest request,
+            HttpServletResponse response) {
+        if (!(autenticacao.getDetails() instanceof UUID sessaoId)) {
+            throw new AutenticacaoException("NAO_AUTENTICADO", "Autenticação necessária.");
+        }
+        return cookies.entregarSessao(conta.trocarSenha(op, sessaoId, cookies.refresh(request), dados), response);
     }
 
     @GetMapping("/empresa")

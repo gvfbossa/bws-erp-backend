@@ -1325,3 +1325,20 @@ quatro aprovações e um erro causado pela inversão dos UUIDs da fixture de
 produto. A chamada foi corrigida e o vínculo verificado em PostgreSQL 16.8.
 A reexecução PostgreSQL 17 segue pendente pelo bloqueio do socket Docker.
 [Relatório do bloco](RELATORIO_FASE_06_BLOCO_05B_6A.md)
+
+
+### Correção UX-046 — Troca voluntária de senha
+
+O Bearer e o refresh da mesma sessão autorizam a troca. Uma transação invalida
+a recuperação pendente, revoga as credenciais anteriores e cria a sucessora
+com o prazo absoluto original. A recuperação por e-mail mantém a revogação
+integral. Build e 295 testes direcionados aprovados. PostgreSQL 17 bloqueado
+pelo acesso ao socket Docker.
+
+Na homologação PostgreSQL 17, a sucessora misturava a data de criação da
+troca com a expiração original. O flush violava `ck_sessao_prazos` e revertia
+cada tentativa, produzindo dois 409. A sucessora agora herda a data que
+ancora o prazo e atualiza sua atividade, com novo identificador. O ensaio
+SQL isolado em PostgreSQL 16.8 reproduziu o SQLSTATE 23514 para o estado
+anterior e aceitou o corrigido. A `IllegalStateException` do relatório
+pertence ao teste que injeta falha na emissão e verifica o rollback.

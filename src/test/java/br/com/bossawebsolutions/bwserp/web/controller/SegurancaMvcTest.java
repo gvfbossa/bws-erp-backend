@@ -123,6 +123,7 @@ import tools.jackson.databind.node.ObjectNode;
 class SegurancaMvcTest {
 
     private final AuthCookieFilter cookies;
+    private final MinhaContaService conta;
 
     private final JsonMapper json;
 
@@ -155,10 +156,11 @@ class SegurancaMvcTest {
     @Autowired
     SegurancaMvcTest(JsonMapper json, MockMvc mvc, JwtEncoder encoder, UsuarioService usuarios, AuthService auth,
             ProdutoService produtos, ClienteService clientes, EstoqueService estoque, VendaService vendas,
-            DashboardService dashboard, AuthCookieFilter cookies, OperacaoService operacoes,
+            DashboardService dashboard, AuthCookieFilter cookies, MinhaContaService conta, OperacaoService operacoes,
             CadastroEmpresaService cadastroPublico, RecuperacaoSenhaService recuperacaoSenha,
             CheckoutService cobrancaStripe, WebhookStripeService webhookStripe) {
         this.cookies = cookies;
+        this.conta = conta;
         this.json = json;
         this.mvc = mvc;
         this.encoder = encoder;
@@ -205,12 +207,45 @@ class SegurancaMvcTest {
                     .content("{\"nome\":\"Sintético\",\"" + campo + "\":\"alterado\"}"))
                     .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("REQUISICAO_INVALIDA"));
         }
-        mvc.perform(post(rota + "/senha").header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"novaSenha\":\"Senha2!sintetica\"}"))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.senhaAtual").exists());
         mvc.perform(get("/v3/api-docs").header("Authorization", "Bearer " + token(Perfil.ADMIN)))
                 .andExpect(jsonPath("$.paths['" + rota + "'].get.responses['200'].headers['Cache-Control']").exists())
                 .andExpect(jsonPath("$.components.schemas.EditarDadosPessoais.additionalProperties").value(false));
+    }
+
+    @Test
+    void trocaSenhaExigeCsrfEBearerEEntregaNovosCookiesSomenteNoSucesso() throws Exception {
+        var origem = "http://localhost:4200";
+        var bearer = "Bearer " + token(Perfil.VENDEDOR);
+        var refresh = new Cookie("__Host-bwserp-refresh", "a".repeat(43));
+        var bootstrap = mvc.perform(get("/api/v1/auth/csrf").header("Origin", origem).cookie(refresh))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        var csrf = json.readTree(bootstrap.getContentAsString()).path("csrfToken").asString();
+        var csrfCookie = bootstrap.getCookie("__Host-bwserp-csrf");
+        var corpo = "{\"senhaAtual\":\"Senha1!sintetica\",\"novaSenha\":\"Senha2!sintetica\"}";
+
+        mvc.perform(post(MinhaContaController.SENHA).header("Origin", origem).header("Authorization", bearer)
+                .cookie(refresh, csrfCookie).contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isForbidden()).andExpect(header().doesNotExist("Set-Cookie"));
+        mvc.perform(post(MinhaContaController.SENHA).header("Origin", origem).header("X-CSRF-TOKEN", csrf)
+                .cookie(refresh, csrfCookie).contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isUnauthorized()).andExpect(header().doesNotExist("Set-Cookie"));
+        mvc.perform(post(MinhaContaController.SENHA).header("Origin", origem).header("X-CSRF-TOKEN", csrf)
+                .header("Authorization", bearer).cookie(refresh, csrfCookie).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"novaSenha\":\"Senha2!sintetica\"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.senhaAtual").exists());
+
+        when(conta.trocarSenha(any(), any(), any(), any())).thenReturn(loginSintetico());
+        mvc.perform(post(MinhaContaController.SENHA).header("Origin", origem).header("X-CSRF-TOKEN", csrf)
+                .header("Authorization", bearer).cookie(refresh, csrfCookie)
+                .contentType(MediaType.APPLICATION_JSON).content(corpo))
+                .andExpect(status().isOk()).andExpect(header().exists("X-CSRF-TOKEN"))
+                .andExpect(header().string("Access-Control-Allow-Credentials", "true"))
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(cookie().httpOnly("__Host-bwserp-refresh", true))
+                .andExpect(cookie().sameSite("__Host-bwserp-refresh", "Strict"))
+                .andExpect(cookie().httpOnly("__Host-bwserp-csrf", true))
+                .andExpect(jsonPath("$.accessToken").exists()).andExpect(jsonPath("$.refreshToken").doesNotExist());
+        verify(conta).trocarSenha(any(), eq(id), eq(refresh.getValue()), any());
     }
 
     @Test
@@ -375,7 +410,13 @@ class SegurancaMvcTest {
                     ContratacaoController.ACESSO)
                     .contains(path.getKey()));
         }));
-        assertThat(api.path("paths").size()).isEqualTo(48);
+        assertThat(api.path("paths").size()).isEqualTo(53);
+        var trocaSenha = api.path("paths").path(MinhaContaController.SENHA).path("post");
+        var requisitosTroca = trocaSenha.path("security").get(0);
+        assertThat(requisitosTroca.has("bearerAuth")).isTrue();
+        assertThat(requisitosTroca.has("refreshCookie")).isTrue();
+        assertThat(requisitosTroca.has("csrfHeader")).isTrue();
+        assertThat(trocaSenha.path("responses").path("200").path("headers").has("Set-Cookie")).isTrue();
         var contratacao = api.path("paths").path(ContratacaoController.CHECKOUT).path("post");
         assertThat(contratacao.path("security").get(0).has("contratacaoCookie")).isTrue();
         assertThat(contratacao.path("security").get(0).has("csrfHeader")).isTrue();

@@ -119,6 +119,18 @@ public class OpenApiConfig {
                     + "Refresh opaco nunca é devolvido no JSON. Sem tolerância de reutilização; repetir token consumido revoga a família. "
                     + "Inatividade 8h, teto 24h; logout-all abrange somente o próprio usuário.");
         }
+        boolean trocaSenha = MinhaContaController.SENHA.equals(path);
+        if (trocaSenha) {
+            op.setSecurity(List.of(new io.swagger.v3.oas.models.security.SecurityRequirement()
+                    .addList("bearerAuth").addList("refreshCookie").addList("csrfHeader")));
+            op.addParametersItem(new Parameter().in("header").name("Origin").required(true)
+                    .description("Origem exata da allowlist.").schema(new StringSchema()));
+            op.setDescription("Enviar Bearer da sessão completa, cookies da mesma sessão e o antiforgery. "
+                    + "A resposta substitui as credenciais e revoga as demais sessões do usuário.");
+            op.getResponses().get("200").addHeaderObject("Set-Cookie",
+                    new Header().description("Novos cookies HttpOnly de sessão e antiforgery.")
+                            .schema(new StringSchema()));
+        }
         if (contratacao) {
             documentarContratacao(path, op);
         }
@@ -163,7 +175,8 @@ public class OpenApiConfig {
                         new Header().description("Cookies HttpOnly de sessão/antiforgery quando emitidos ou removidos.")
                                 .schema(new StringSchema())));
             }
-            if (path.endsWith("/login") || path.endsWith("/refresh") || path.equals(ContratacaoController.SESSAO)) {
+            if (trocaSenha || path.endsWith("/login") || path.endsWith("/refresh")
+                    || path.equals(ContratacaoController.SESSAO)) {
                 op.getResponses().entrySet().stream().filter(entry -> entry.getKey().startsWith("2"))
                         .filter(entry -> !path.equals(ContratacaoController.SESSAO) || "200".equals(entry.getKey()))
                         .forEach(entry -> entry.getValue().addHeaderObject("X-CSRF-TOKEN",

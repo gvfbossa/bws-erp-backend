@@ -28,6 +28,20 @@ class SessaoTest {
     }
 
     @Test
+    void sucessoraPreservaOrigemDoPrazoERegistraAtividadeDaTroca() {
+        var sessao = Sessao.comercial(ID_INICIAL, UUID.randomUUID(), agora, 2);
+        sessao.registrarAtividade(agora.plusSeconds(7 * 3600));
+        var sucessora = sessao.substituir(agora.plusSeconds(10 * 3600));
+
+        assertThat(sucessora.getId()).isNotEqualTo(sessao.getId());
+        assertThat(sucessora.getCreatedAt()).isEqualTo(sessao.getCreatedAt());
+        assertThat(sucessora.getExpiraEm()).isEqualTo(sessao.getExpiraEm());
+        assertThat(sucessora.correspondeAoAcesso(false, 2)).isTrue();
+        assertThat(sucessora.valida(agora.plusSeconds(18 * 3600 - 1))).isTrue();
+        assertThat(sucessora.valida(agora.plusSeconds(18 * 3600))).isFalse();
+    }
+
+    @Test
     void revogacaoIrreversivelENaoAlteraPrimeiroInstante() {
         var sessao = new Sessao(ID_INICIAL, UUID.randomUUID(), agora);
         sessao.rotacionar(agora.plusSeconds(1));

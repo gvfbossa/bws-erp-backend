@@ -2,17 +2,22 @@ package br.com.bossawebsolutions.bwserp.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import br.com.bossawebsolutions.bwserp.application.dto.ContaPublicaDto.Endereco;
 import br.com.bossawebsolutions.bwserp.application.dto.MinhaContaDto;
+import br.com.bossawebsolutions.bwserp.application.dto.SessaoEmitida;
+import br.com.bossawebsolutions.bwserp.application.exception.AutenticacaoException;
 import br.com.bossawebsolutions.bwserp.application.security.Operador;
 import br.com.bossawebsolutions.bwserp.domain.entity.Empresa;
 import br.com.bossawebsolutions.bwserp.domain.entity.EnderecoCadastral;
 import br.com.bossawebsolutions.bwserp.domain.entity.RecuperacaoSenha;
+import br.com.bossawebsolutions.bwserp.domain.entity.Sessao;
 import br.com.bossawebsolutions.bwserp.domain.entity.Usuario;
 import br.com.bossawebsolutions.bwserp.domain.enums.OperacaoCadastral;
 import br.com.bossawebsolutions.bwserp.domain.enums.Perfil;
@@ -20,7 +25,6 @@ import br.com.bossawebsolutions.bwserp.domain.exception.RegraException;
 import br.com.bossawebsolutions.bwserp.domain.repository.AuditoriaCadastralRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.EmpresaRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.RecuperacaoSenhaRepository;
-import br.com.bossawebsolutions.bwserp.domain.repository.SessaoRepository;
 import br.com.bossawebsolutions.bwserp.domain.repository.UsuarioRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -35,16 +39,17 @@ class MinhaContaServiceTest {
     private static final Instant AGORA = Instant.parse("2026-01-01T00:00:00Z");
     private static final String SENHA = "Senha1!sintetica";
     private static final String NOVA_SENHA = "Senha2!sintetica";
+    private static final String REFRESH = "r".repeat(43);
     private static final String EMAIL = "teste@example.invalid";
     private static final Endereco ENDERECO = new Endereco("02000-000", "Rua Nova", "1", null, "Bairro", "Cidade", "sp");
 
     private final UsuarioRepository usuarios = mock(UsuarioRepository.class);
     private final EmpresaRepository empresas = mock(EmpresaRepository.class);
-    private final SessaoRepository sessoes = mock(SessaoRepository.class);
+    private final AuthService auth = mock(AuthService.class);
     private final RecuperacaoSenhaRepository recuperacoes = mock(RecuperacaoSenhaRepository.class);
     private final AuditoriaCadastralRepository auditoria = mock(AuditoriaCadastralRepository.class);
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(4);
-    private final MinhaContaService conta = new MinhaContaService(usuarios, empresas, sessoes, recuperacoes, auditoria,
+    private final MinhaContaService conta = new MinhaContaService(usuarios, empresas, auth, recuperacoes, auditoria,
             encoder, Clock.fixed(AGORA, ZoneOffset.UTC));
 
     @Test
@@ -87,27 +92,53 @@ class MinhaContaServiceTest {
     void senhaIncorretaOuLongaNaoAlteraEstado() {
         var titular = titular(UUID.randomUUID());
         var op = bloquear(titular);
-        assertThatThrownBy(() -> conta.trocarSenha(op, new MinhaContaDto.TrocarSenha("Outra1!senha", NOVA_SENHA)))
+        var sessao = sessao(titular);
+        assertThatThrownBy(() -> conta.trocarSenha(op, sessao.getId(), REFRESH,
+                new MinhaContaDto.TrocarSenha("Outra1!senha", NOVA_SENHA)))
                 .isInstanceOfSatisfying(RegraException.class, e -> assertThat(e.code).isEqualTo("SENHA_ATUAL_INVALIDA"));
-        assertThatThrownBy(() -> conta.trocarSenha(op, new MinhaContaDto.TrocarSenha(SENHA, "Áá1!" + "é".repeat(36))))
+        assertThatThrownBy(() -> conta.trocarSenha(op, sessao.getId(), REFRESH,
+                new MinhaContaDto.TrocarSenha(SENHA, "Áá1!" + "é".repeat(36))))
                 .isInstanceOfSatisfying(RegraException.class, e -> assertThat(e.code).isEqualTo("SENHA_INVALIDA"));
         assertThat(encoder.matches(SENHA, titular.getSenhaHash())).isTrue();
-        verifyNoInteractions(sessoes, recuperacoes, auditoria);
+        verify(auth, never()).substituirSessaoAposTrocaDeSenha(any(), any());
+        verifyNoInteractions(recuperacoes, auditoria);
     }
 
     @Test
-    void senhaValidaRevogaTodasAsSessoesERecuperacaoDoProprioUsuario() {
+    void senhaValidaRenovaSessaoEInvalidaRecuperacao() {
         var titular = titular(UUID.randomUUID());
         var op = bloquear(titular);
         var recuperacao = new RecuperacaoSenha(titular, "a".repeat(64), AGORA);
         when(recuperacoes.findByEmpresaIdAndUsuarioId(op.empresaId(), op.id())).thenReturn(Optional.of(recuperacao));
 
-        conta.trocarSenha(op, new MinhaContaDto.TrocarSenha(SENHA, NOVA_SENHA));
+        var sessao = sessao(titular);
+        var sucessora = new SessaoEmitida(null, "sucessor");
+        when(auth.substituirSessaoAposTrocaDeSenha(titular, sessao)).thenReturn(sucessora);
+        assertThat(conta.trocarSenha(op, sessao.getId(), REFRESH,
+                new MinhaContaDto.TrocarSenha(SENHA, NOVA_SENHA))).isSameAs(sucessora);
 
         assertThat(encoder.matches(NOVA_SENHA, titular.getSenhaHash())).isTrue();
         verify(recuperacoes).delete(recuperacao);
-        verify(sessoes).revogarTodas(op.empresaId(), op.id(), AGORA);
         verify(auditoria).registrar(op.empresaId(), op.id(), OperacaoCadastral.TROCA_SENHA, AGORA);
+    }
+
+    @Test
+    void sessaoInvalidaNaoAlteraSenhaNemRecuperacao() {
+        var titular = titular(UUID.randomUUID());
+        var op = bloquear(titular);
+        var sid = UUID.randomUUID();
+        when(auth.sessaoParaTrocaDeSenha(titular, sid, REFRESH))
+                .thenThrow(new AutenticacaoException("NAO_AUTENTICADO", "Autenticação necessária."));
+        assertThatThrownBy(() -> conta.trocarSenha(op, sid, REFRESH,
+                new MinhaContaDto.TrocarSenha(SENHA, NOVA_SENHA))).isInstanceOf(AutenticacaoException.class);
+        assertThat(encoder.matches(SENHA, titular.getSenhaHash())).isTrue();
+        verifyNoInteractions(recuperacoes, auditoria);
+    }
+
+    private Sessao sessao(Usuario usuario) {
+        var sessao = new Sessao(usuario.getEmpresaId(), usuario.getId(), AGORA);
+        when(auth.sessaoParaTrocaDeSenha(usuario, sessao.getId(), REFRESH)).thenReturn(sessao);
+        return sessao;
     }
 
     @Test

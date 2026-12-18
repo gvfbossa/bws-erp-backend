@@ -11,11 +11,23 @@
   da titularidade impede desvinculação, exclusão e inativação.
 - As escritas usam locks existentes de usuário e lock da empresa nas alterações
   cadastrais. A restrição de unicidade do CNPJ resolve disputas entre empresas.
-  A troca de senha utiliza BCrypt e revoga sessões e recuperação pendente na
-  mesma transação. A auditoria registra somente IDs, operação e horário de
+  A troca voluntária de senha usa BCrypt e, na mesma transação, revoga
+  as credenciais anteriores e a recuperação pendente. A sessão atual recebe
+  uma sucessora com o mesmo prazo absoluto. A auditoria registra somente IDs, operação e horário de
   escritas bem-sucedidas. [Contrato da API](API_CONTRACT.md#fase-06--bloco-05b6a--minha-conta)
 
-## Validação
+## Ajuste UX-046
+
+- O POST de senha exige Bearer e refresh da mesma sessão, origem permitida
+  e antiforgery. O HTTP 200 entrega novo Bearer e novos cookies HttpOnly.
+  O replay de um refresh antigo fica restrito à família revogada. A
+  recuperação por e-mail mantém a revogação integral das sessões.
+- O build do backend e 295 testes direcionados passaram, incluindo serviço,
+  cookies, MockMvc, OpenAPI e recuperação. Os cenários PostgreSQL de
+  concorrência, revogação e rollback foram atualizados. O Testcontainers
+  parou na inicialização porque o sandbox bloqueou o socket Docker.
+
+## Validação original
 
 - Build limpo com 29 testes direcionados aprovados, sem falhas, erros ou
   ignorados.

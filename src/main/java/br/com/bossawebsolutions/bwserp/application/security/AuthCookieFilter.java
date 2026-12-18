@@ -42,7 +42,7 @@ public class AuthCookieFilter extends OncePerRequestFilter {
 
     private static final List<RequestMatcher> COOKIE_ROUTES = List.of(
             "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/auth/logout-all",
-            ContratacaoController.ACESSO)
+            ContratacaoController.ACESSO, MinhaContaController.SENHA)
             .stream().<RequestMatcher>map(path -> PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, path))
             .toList();
     private static final List<RequestMatcher> MUTACOES_CONTRATACAO = List.of(

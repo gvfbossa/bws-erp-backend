@@ -566,7 +566,7 @@ sessão autenticada. Corpos JSON rejeitam campos desconhecidos.
 |---|---|---|
 | `GET /minha-conta` | — | `200` Dados pessoais |
 | `PATCH /minha-conta` | `nome` e/ou `telefone` | `200` Dados pessoais atualizados |
-| `POST /minha-conta/senha` | `senhaAtual`, `novaSenha` | `204` |
+| `POST /minha-conta/senha` | `senhaAtual`, `novaSenha` | `200 {accessToken,expiresIn,usuario}`, novos cookies HttpOnly e `X-CSRF-TOKEN` |
 | `GET /minha-conta/empresa` | — | `200` Dados cadastrais |
 | `PATCH /minha-conta/empresa/endereco` | Objeto de endereço do cadastro público | `200` Dados cadastrais atualizados |
 | `POST /minha-conta/empresa/conversao-pj` | `razaoSocial`, `cnpj` | `200` Dados cadastrais PJ |
@@ -576,11 +576,24 @@ sessão autenticada. Corpos JSON rejeitam campos desconhecidos.
   podem ser nulos em contas sem esses dados. O PATCH mantém campos omitidos
   ou nulos e exige ao menos um valor. Nome tem até 120 caracteres e telefone
   segue o formato do cadastro público.
-- A troca exige a senha atual e aplica à nova senha a política vigente, com
+- A troca voluntária exige Bearer completo e o refresh vigente da mesma sessão,
+  em cookies, além de `Origin` permitido e `X-CSRF-TOKEN` vinculado ao refresh.
+  Obtenha o antiforgery em `GET /auth/csrf` e envie a requisição com credenciais.
+  A sessão e o vínculo Bearer/refresh são conferidos sob lock. Credenciais
+  inválidas retornam `401` e falhas de origem ou antiforgery retornam `403`.
+- A troca valida a senha atual e aplica a política vigente à nova senha, com
   limite de 72 bytes UTF-8. Senha atual incorreta retorna
-  `400 SENHA_ATUAL_INVALIDA`. A troca bem-sucedida revoga todas as sessões do
-  próprio usuário, inclusive a atual, e invalida a recuperação de senha
-  pendente. O cliente deve voltar ao login.
+  `400 SENHA_ATUAL_INVALIDA`. Na mesma transação, a API troca a senha,
+  invalida a recuperação pendente, revoga as credenciais anteriores e demais
+  sessões do usuário e emite uma sucessora para a sessão atual. A sucessora
+  preserva o prazo absoluto original. Reutilizar um refresh anterior nunca
+  autoriza acesso à sucessora. O refresh novo segue apenas no cookie.
+- Ao receber `200`, o navegador recebe os novos cookies e o cliente confirma
+  a identidade em `GET /auth/me` usando o Bearer recebido. Depois instala o
+  Bearer em memória e permanece em Minha conta. Se não puder confirmar a renovação após o envio,
+  deve descartar as credenciais locais em caso de resultado incerto e pedir
+  novo login, sem repetir o POST. A redefinição por e-mail mantém a revogação
+  integral das sessões e não emite sucessora.
 - Somente o titular consulta ou altera dados da empresa. O perfil ADMIN por
   si só não concede acesso cadastral. Empresas sem titular reconhecido e
   outros usuários recebem `403 ACESSO_NEGADO`. Contas da plataforma e

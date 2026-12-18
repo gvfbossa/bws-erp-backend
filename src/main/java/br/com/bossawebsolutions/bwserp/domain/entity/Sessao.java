@@ -67,6 +67,17 @@ public class Sessao extends RegistroEmpresa {
         auditar(usuarioId);
     }
 
+    public Sessao substituir(Instant agora) {
+        if (somenteCobranca || !valida(agora)) {
+            throw new IllegalStateException("Sessão inválida para substituição.");
+        }
+        // A criação original ancora o teto de 24 horas também na constraint do banco.
+        var sucessora = comercial(getEmpresaId(), usuarioId, getCreatedAt(), geracaoAcesso);
+        sucessora.ultimaAtividade = ultimaAtividade;
+        sucessora.registrarAtividade(agora);
+        return sucessora;
+    }
+
     public UUID getUsuarioId() {
         return usuarioId;
     }

@@ -144,6 +144,43 @@ class AuthServiceTest {
     }
 
     @Test
+    void trocaSenhaExigeRefreshVigenteDaMesmaSessaoECriaSucessoraComMesmoPrazo() {
+        var usuario = EntidadesFixture.usuario(Perfil.VENDEDOR);
+        var sessao = new Sessao(ID_INICIAL, usuario.getId(), clock.instant().minus(Duration.ofHours(1)));
+        String refresh = "a".repeat(43);
+        String digest = AuthService.digest(refresh);
+        var registro = new RefreshToken(sessao, digest, clock.instant());
+        when(sessoes.bloquear(sessao.getId(), ID_INICIAL, usuario.getId())).thenReturn(Optional.of(sessao));
+        when(tokens.sessaoDoToken(digest)).thenReturn(Optional.of(UUID.randomUUID()));
+        assertThatThrownBy(() -> service.sessaoParaTrocaDeSenha(usuario, sessao.getId(), refresh))
+                .isInstanceOf(AutenticacaoException.class);
+        when(tokens.sessaoDoToken(digest)).thenReturn(Optional.of(sessao.getId()));
+        var consumido = new RefreshToken(sessao, digest, clock.instant());
+        consumido.consumir(clock.instant());
+        when(tokens.findByDigestAndEmpresaId(digest, ID_INICIAL)).thenReturn(Optional.of(consumido));
+        assertThatThrownBy(() -> service.sessaoParaTrocaDeSenha(usuario, sessao.getId(), refresh))
+                .isInstanceOf(AutenticacaoException.class);
+        verify(sessoes, never()).revogarTodas(any(), any(), any());
+
+        when(tokens.findByDigestAndEmpresaId(digest, ID_INICIAL)).thenReturn(Optional.of(registro));
+        assertThat(service.sessaoParaTrocaDeSenha(usuario, sessao.getId(), refresh)).isSameAs(sessao);
+        when(sessoes.save(any())).thenAnswer(i -> i.getArgument(0));
+        when(jwt.encode(any())).thenReturn(Jwt.withTokenValue("sucessor").header("alg", "HS256")
+                .subject(usuario.getId().toString()).build());
+        var nova = ArgumentCaptor.forClass(Sessao.class);
+        var ordem = inOrder(sessoes, tokens, jwt);
+
+        assertThat(service.substituirSessaoAposTrocaDeSenha(usuario, sessao).refreshToken())
+                .isNotEqualTo(refresh);
+        ordem.verify(sessoes).revogarTodas(ID_INICIAL, usuario.getId(), clock.instant());
+        ordem.verify(sessoes).save(nova.capture());
+        ordem.verify(tokens).save(any(RefreshToken.class));
+        ordem.verify(jwt).encode(any());
+        assertThat(nova.getValue().getId()).isNotEqualTo(sessao.getId());
+        assertThat(nova.getValue().getExpiraEm()).isEqualTo(sessao.getExpiraEm());
+    }
+
+    @Test
     void rotacaoConsomeAnteriorEReplayRevogaFamiliaSemEmitirOutroToken() {
         var u = EntidadesFixture.usuario(Perfil.VENDEDOR);
         var sessao = new Sessao(ID_INICIAL, u.getId(), clock.instant());
