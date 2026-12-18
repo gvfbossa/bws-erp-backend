@@ -342,6 +342,7 @@ def servir(modo, stripe, execucao, runtime, env, continuar, diagnostico_202):
                 "BWSERP_STRIPE_PRECO": simulador.PRECO["id"],
                 "BWSERP_STRIPE_CONFIGURACAO_PORTAL": "bpc_Sintetico",
                 "BWSERP_F058D_STRIPE_LOCAL": stripe_local,
+                "BWSERP_JURIDICO_DOCUMENTOS_SINTETICOS": "true",
             }
         comando = comando_backend(jar, runtime, simulador)
         if diagnostico_202:
@@ -379,6 +380,14 @@ def servir_preview(modo, backend, api, certificado, chave, psql, db_env, env, ru
             [backend],
             continuar,
         )
+        if modo == "integrado-simulado":
+            executar(
+                "Carga do catálogo jurídico sintético",
+                [*psql[:-1], "-v", "ON_ERROR_STOP=1", "-1", "-f",
+                 BACKEND / "src/test/resources/documentos-juridicos-sinteticos.sql"],
+                db_env,
+                timeout=10,
+            )
         front_env = env | {
             "BWS_API_TARGET": api,
             "BWS_PREVIEW_TLS_CERT": str(certificado),
